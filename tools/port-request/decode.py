@@ -1066,8 +1066,9 @@ def hints(facts):
         out.append(_hint("supplicant_instance", 19, '"%s"' % sup_aidl[0][4], "ISupplicant over AIDL"
                          + (", the default" if sup_aidl[0][4] == "default" else "")))
     elif sup:
-        out.append("#   Only a HIDL ISupplicant is on this phone. The format's wifi.supplicant has the one value \"aidl\":")
-        out.append("#   the engine joins a network through the AIDL supplicant only. No key to write.")
+        out.append(_hint("supplicant", 19, '"hidl"', "only a HIDL ISupplicant is on this phone, the default is aidl"))
+        if _HAL_INSTANCE.fullmatch(sup[0][4]) and sup[0][4] != "default":
+            out.append(_hint("supplicant_instance", 19, '"%s"' % sup[0][4], "ISupplicant over HIDL"))
     else:
         out.append("#   supplicant_instance: no android.hardware.wifi.supplicant.ISupplicant was seen, registered or declared")
 

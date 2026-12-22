@@ -701,7 +701,7 @@ pattern  = "[a-z][a-z0-9_.-]{1,14}"
 type     = "string"
 role     = "hal-select"
 default  = "aidl"
-values   = ["aidl"]
+values   = ["aidl", "hidl"]
 
 [wifi.supplicant_instance]
 type     = "string"

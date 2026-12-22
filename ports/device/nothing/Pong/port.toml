@@ -40,14 +40,16 @@ return = "untested"
 [notes]
 boot   = "never switched with this port"
 touch  = "Goodix goodix_ts; how it wakes after the screen sleeps is not known"
-wifi   = "not expected: the engine needs an AIDL supplicant, this phone has HIDL 1.4"
+wifi   = "written for the HIDL 1.4 supplicant of this phone, never run on it"
 return = "the way back to Nothing OS was never run on this phone"
+camera = "not expected: the engine needs an AIDL camera provider, this phone has HIDL"
 calls  = "the modem bridge was found on the SM8750 only"
 sms    = "the modem bridge was found on the SM8750 only"
 data   = "the modem bridge was found on the SM8750 only"
 
 # Not One UI: no sec nodes, no cpufreq_limit, no watchdog device, no light sensor among the input devices and none with
-# FF_PERIODIC (no haptics). The family's CPU (cpu-#-#, cpuss-#), GPU (gpuss-#), ddr and xo names are this phone's too.
+# FF_PERIODIC: the vibrator is an Awinic one behind /sys/class/leds/aw_vibrator, which the engine finds by itself and drives as
+# LineageOS's vibrator service for this phone does. The family's CPU (cpu-#-#, cpuss-#), GPU (gpuss-#), ddr and xo names are this phone's too.
 #
 # The heat steps are the format's defaults: the CPU zones' trips start at 95 C, and what each does was not seen. The case
 # temperature is not read, so the case steps never fire: Nothing OS has no case thermistor node. It has thermal zones of the
@@ -64,6 +66,10 @@ gpu_cap_table = "/sys/kernel/gpu/gpu_freq_table"
 
 [back]
 launcher = "com.nothing.launcher"
+
+[wifi]
+# android.hardware.wifi.supplicant@1.4::ISupplicant/default; there is no AIDL one. Needs this repository's engine (engine/).
+supplicant = "hidl"
 
 [bluetooth]
 # IBluetoothHci is 1.0 here, the format's default is 1.1

@@ -2,8 +2,9 @@
 # A signed release APK of this checkout, built on Linux without the maintainer's PC: the binaries git does not carry (QEMU,
 # Turnip, iOS 27's engine and the rooted mode's helpers, the setup's helper VM) come out of the official release's APK.
 #   ANDROID_HOME=<sdk> bash tools/build-from-release.sh [official.apk]
+# iOS 27's engine is the exception: it is this checkout's own, so run tools/build-engine.sh first.
 # Without an APK it downloads the release of this checkout's versionName. The SDK needs platforms;android-36,
-# ndk;29.0.13846066 and cmake;3.22.1. The engine, the audio helper, the display and camera helpers and the network script
+# ndk;29.0.13846066 and cmake;3.22.1. The audio helper, the display and camera helpers and the network script
 # must have the SHA-256 this checkout records, so a release of another version is refused.
 #
 # The APK is signed with the key ~/.android/asoft-ios-release.properties (or $ASOFT_SIGNING) names; the first run makes one.
@@ -15,6 +16,9 @@ MAIN=$ROOT/app/src/main
 VERSION=$(sed -n "s/^ *versionName '\(.*\)'/\1/p" "$ROOT/app/build.gradle")
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
+
+ENGINE=$ROOT/app/src/oneios/jniLibs/arm64-v8a/libxnuhost.so
+[ -f "$ENGINE" ] || { echo "build-from-release: no engine: run tools/build-engine.sh first" >&2; exit 1; }
 
 APK=${1:-}
 if [ -z "$APK" ]; then
@@ -37,7 +41,7 @@ check() {
         exit 1
     fi
 }
-check "$LIB/libxnuhost.so" "$(want engine)"
+check "$ENGINE" "$(want engine)"
 check "$LIB/liboneiosaudio.so" "$(want audio_helper)"
 for f in liboneiosdisplay.so liboneios-display.so liboneioscamera.so; do check "$LIB/$f" "$(pinned "jniLibs/arm64-v8a/$f")"; done
 for f in oneios-display.dex oneios-net.sh; do check "$ASSETS/rooted-runtime/$f" "$(pinned "assets/rooted-runtime/$f")"; done
@@ -51,7 +55,8 @@ for f in "$LIB"/*.so; do
     n=${f##*/}
     case $n in
         librender.so|libgpucheck.so|libunpack.so|libxhscreen.so|libconscrypt_jni.so) ;;   # made by this build
-        libxnuhost.so|liboneios*.so) cp "$f" "$J27/" ;;
+        libxnuhost.so) ;;                                                                 # tools/build-engine.sh
+        liboneios*.so) cp "$f" "$J27/" ;;
         libqemu26.so|lib_libvulkan*.so) cp "$f" "$J26/" ;;
         *) cp "$f" "$J16/" ;;
     esac

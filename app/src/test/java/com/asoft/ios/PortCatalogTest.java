@@ -205,6 +205,7 @@ public class PortCatalogTest {
         assertEquals("390,420,440,460,500", p.conf.get("thermal.skin"));
         assertEquals("cpu-,cpuss-", p.conf.get("thermal.zone_cpu"));
         assertEquals("1.0", p.conf.get("bluetooth.hidl_max"));
+        assertEquals("hidl", p.conf.get("wifi.supplicant"));
         assertEquals("/sys/kernel/gpu/gpu_max_clock", p.conf.get("clocks.gpu_cap"));
         assertEquals(Arrays.asList("1080", "2412", "120", "3"), Arrays.asList(p.conf.get("panel.width"),
                 p.conf.get("panel.height"), p.conf.get("panel.hz"), p.conf.get("panel.scale")));

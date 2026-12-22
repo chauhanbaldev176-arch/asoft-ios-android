@@ -1,0 +1,2127 @@
+Hardware of the Nothing Phone (2) for iOS 27's engine, against asoft-hosted 1fdda34 (MIT, as that repository)
+
+Wi-Fi: joins through a supplicant that is still HIDL (android.hardware.wifi.supplicant@1.0 to 1.4), with the port's
+  wifi.supplicant=hidl: a client for /dev/hwbinder (wifi/hidl_binder.c) and the calls (wifi/supplicant_hidl.c). The AIDL
+  one is as it was. tests/test_hidl_supplicant.c runs it against a real binder driver (make test-binder).
+Vibration: an Awinic actuator behind /sys/class/leds/aw_vibrator when the phone has no force-feedback device.
+
+diff --git a/engine/runtime/bridges/Makefile b/engine/runtime/bridges/Makefile
+index 19af2d4..4220a37 100644
+--- a/engine/runtime/bridges/Makefile
++++ b/engine/runtime/bridges/Makefile
+@@ -16,7 +16,7 @@ XNUHOST := ../xnuhost
+ WARN := -Wall -Wextra -Werror
+ INC := -Iinclude -I../../drivers/bridge -I../../drivers/net -I$(XNUHOST)/src -I$(XNUHOST)/include
+ CFLAGS ?= -O2 -g
+-WIFI := wifi/frames wifi/station wifi/wlan wifi/sim wifi/aidl_parcel wifi/aidl_binder wifi/supplicant
++WIFI := wifi/frames wifi/station wifi/wlan wifi/sim wifi/aidl_parcel wifi/aidl_binder wifi/supplicant wifi/hidl_binder wifi/supplicant_hidl
+ QMI := qmi/qmi_core qmi/qmi_msgs qmi/qmi_sim qmi/qmi_actions qmi/netcfg qmi/sms_pdu
+ QMUXP := qmi/qmux_proxy
+ BBAND := baseband/baseband baseband/sim baseband/celldata baseband/callaudio
+@@ -106,8 +106,9 @@ $(H)/test_port: tests/test_port.c port/port.c cpu/topology.c $(HDR)
+ 	@mkdir -p $(H)
+ 	$(CC) -std=gnu11 -O1 -g $(WARN) $(INC) -fsanitize=address,undefined tests/test_port.c port/port.c cpu/topology.c -lpthread -o $@
+ 
++HIDL_SUP := wifi/hidl_binder.c wifi/supplicant_hidl.c bt/hidl_parcel.c
+ # The Wi-Fi bridge's pure parts: frames, the station against a fake radio, the AIDL parcels, the join's plan.
+-WIFI_TEST := tests/test_wifi.c wifi/frames.c wifi/station.c wifi/sim.c wifi/aidl_parcel.c wifi/aidl_binder.c wifi/supplicant.c cpu/topology.c port/port.c
++WIFI_TEST := tests/test_wifi.c wifi/frames.c wifi/station.c wifi/sim.c wifi/aidl_parcel.c wifi/aidl_binder.c wifi/supplicant.c $(HIDL_SUP) cpu/topology.c port/port.c
+ $(H)/test_wifi: $(WIFI_TEST) $(HDR)
+ 	@mkdir -p $(H)
+ 	$(CC) -std=gnu11 -O1 -g $(WARN) $(INC) -fsanitize=address,undefined $(WIFI_TEST) -lpthread -o $@
+@@ -117,20 +118,25 @@ $(H)/test_hidl_binder: $(BINDER_TEST) $(HDR)
+ 	@mkdir -p $(H)
+ 	$(CC) -std=gnu11 -O1 -g $(WARN) $(INC) -fsanitize=address,undefined $(BINDER_TEST) -lpthread -o $@
+ # The supplicant client against a fake service manager and supplicant (tests/test_aidl_binder.c), both ends on aidl.h.
+-AIDL_TEST := tests/test_aidl_binder.c wifi/aidl_parcel.c wifi/aidl_binder.c wifi/supplicant.c cpu/topology.c port/port.c
++AIDL_TEST := tests/test_aidl_binder.c wifi/aidl_parcel.c wifi/aidl_binder.c wifi/supplicant.c $(HIDL_SUP) cpu/topology.c port/port.c
+ $(H)/test_aidl_binder: $(AIDL_TEST) $(HDR)
+ 	@mkdir -p $(H)
+ 	$(CC) -std=gnu11 -O1 -g $(WARN) $(INC) -fsanitize=address,undefined $(AIDL_TEST) -lpthread -o $@
++# The HIDL supplicant client against a fake hwservicemanager and supplicant with parcels of its own (tests/test_hidl_supplicant.c).
++HSUP_TEST := tests/test_hidl_supplicant.c wifi/aidl_parcel.c wifi/aidl_binder.c wifi/supplicant.c $(HIDL_SUP) cpu/topology.c port/port.c
++$(H)/test_hidl_supplicant: $(HSUP_TEST) $(HDR)
++	@mkdir -p $(H)
++	$(CC) -std=gnu11 -O1 -g $(WARN) $(INC) -fsanitize=address,undefined $(HSUP_TEST) -lpthread -o $@
+ # The AAudio helper against a fake AAudio (tests/fake/aaudio): its ring, drift steering, stop; real time, about 20 s.
+ $(H)/test_audio_helper: tests/test_audio_helper.c audio/aaudio_helper.c audio/audio_proto.h tests/fake/aaudio/AAudio.h
+ 	@mkdir -p $(H)
+ 	$(CC) -std=gnu11 -O1 -g $(WARN) -Itests/fake -Iaudio -fsanitize=address,undefined tests/test_audio_helper.c -ldl -lpthread -lm -o $@
+ 
+ # The binderfs is mounted on build/host/binderfs inside the namespace only; it goes with the namespace.
+-test-binder: $(H)/test_hidl_binder $(H)/test_aidl_binder
++test-binder: $(H)/test_hidl_binder $(H)/test_aidl_binder $(H)/test_hidl_supplicant
+ 	@if ! grep -qw binder /proc/filesystems; then echo "test-binder: skipped (no binderfs in this kernel)"; exit 0; fi; \
+ 	mkdir -p $(H)/binderfs; \
+-	unshare -Urm sh -c 'mount -t binder binder "$$1" && ASAN_OPTIONS=detect_leaks=0 ONEIOS_HWBINDER="$$1/hwbinder" "$$2" && ASAN_OPTIONS=detect_leaks=0 ONEIOS_BINDER="$$1/binder" "$$3"' sh $(H)/binderfs $(H)/test_hidl_binder $(H)/test_aidl_binder
++	unshare -Urm sh -c 'mount -t binder binder "$$1" && ASAN_OPTIONS=detect_leaks=0 ONEIOS_HWBINDER="$$1/hwbinder" "$$2" && ASAN_OPTIONS=detect_leaks=0 ONEIOS_BINDER="$$1/binder" "$$3" && ASAN_OPTIONS=detect_leaks=0 ONEIOS_HWBINDER="$$1/hwbinder" "$$4"' sh $(H)/binderfs $(H)/test_hidl_binder $(H)/test_aidl_binder $(H)/test_hidl_supplicant
+ 
+ test: $(H)/test_bridges $(H)/test_port $(H)/test_wifi $(H)/test_qmi $(H)/test_qmux $(H)/test_sms $(H)/test_audio_helper $(if $(SLIRP_PC_LIBS),$(H)/test_user_net) test-binder check-user-net
+ 	ASAN_OPTIONS=detect_leaks=0 $(H)/test_bridges   # the devices live as long as xnuhost: the transport has no destroy
+diff --git a/engine/runtime/bridges/bt/hidl_parcel.c b/engine/runtime/bridges/bt/hidl_parcel.c
+index ec702e5..9f6ba2d 100755
+--- a/engine/runtime/bridges/bt/hidl_parcel.c
++++ b/engine/runtime/bridges/bt/hidl_parcel.c
+@@ -179,6 +179,88 @@ bool hb_get_handle(hb_reader *r, uint32_t *handle)
+   return true;
+ }
+ 
++bool hb_get_buffer(hb_reader *r, size_t length, const void **data)
++{
++  struct hb_buffer_object o;
++  const void *at = next_object(r, sizeof o);
++  if (!at) return false;
++  memcpy(&o, at, sizeof o);
++  if (o.type != HB_TYPE_PTR || (o.flags & HB_BUFFER_HAS_PARENT) || o.length != length || !o.buffer) { r->bad = true; return false; }
++  *data = (const void *)(uintptr_t)o.buffer;
++  return true;
++}
++
++bool hb_get_vec(hb_reader *r, size_t element, const void **data, size_t *count)
++{
++  struct hb_buffer_object child;
++  struct hb_hidl_ref ref;
++  const void *top;
++  const unsigned parent = r->next_object;
++  *data = NULL; *count = 0;
++  if (!hb_get_buffer(r, sizeof ref, &top)) return false;
++  memcpy(&ref, top, sizeof ref);
++  if (!ref.size) {
++    // The child: in the data, and among the objects only when its pointer is not null.
++    if (r->size < sizeof child || r->position > r->size - sizeof child) { r->bad = true; return false; }
++    memcpy(&child, r->data + r->position, sizeof child);
++    if (child.type != HB_TYPE_PTR || child.length) { r->bad = true; return false; }
++    uint64_t offset = 0;
++    if (r->next_object < r->nobjects) memcpy(&offset, &r->offsets[r->next_object], 8);
++    if (r->next_object < r->nobjects && offset == r->position) r->next_object++;
++    r->position += sizeof child;
++    return true;
++  }
++  const void *at = next_object(r, sizeof child);
++  if (!at) return false;
++  memcpy(&child, at, sizeof child);
++  if (child.type != HB_TYPE_PTR || !(child.flags & HB_BUFFER_HAS_PARENT) || child.parent != parent || child.parent_offset != 0 ||
++      child.length != (uint64_t)ref.size * element || ref.pointer != child.buffer || !child.buffer) { r->bad = true; return false; }
++  *data = (const void *)(uintptr_t)child.buffer;
++  *count = ref.size;
++  return true;
++}
++
++bool hb_get_bool(hb_reader *r) { return (hb_get_i32(r) & 0xff) != 0; }
++void hb_put_bool(hb_parcel *p, bool value) { hb_put_i32(p, value); }
++void hb_wipe(hb_parcel *p)
++{
++  volatile uint8_t *at = (volatile uint8_t *)p;
++  for (size_t i = 0; i < sizeof *p; i++) at[i] = 0;
++}
++
++bool hb_base_transact(uint32_t code, const char *const *chain, unsigned count, hb_parcel *reply)
++{
++  switch (code) {
++  case HB_INTERFACE_CHAIN:
++    hb_put_string_vec(reply, chain, count);
++    return true;
++  case HB_INTERFACE_DESCRIPTOR:
++    hb_put_string(reply, chain[0]);
++    return true;
++  case HB_GET_HASH_CHAIN: {
++    // hidl_vec<uint8_t[32]>: empty (nothing compares the hashes of a client's callback).
++    struct hb_hidl_ref *vec = (struct hb_hidl_ref *)(void *)reply->scratch;
++    memset(vec, 0, sizeof *vec);
++    reply->scratch_used = sizeof *vec;
++    unsigned parent = hb_put_buffer(reply, vec, sizeof *vec);
++    hb_put_embedded(reply, NULL, 0, parent, 0);
++    return true;
++  }
++  case HB_GET_DEBUG_INFO: {
++    // DebugInfo { int32 pid; uint64 ptr; int32 arch }: pid -1 and ptr 0 are "not told", arch 1 = 64 bit.
++    struct { int32_t pid; uint64_t ptr; int32_t arch; } *info = (void *)reply->scratch;
++    memset(info, 0, sizeof *info);
++    info->pid = -1; info->arch = 1;
++    reply->scratch_used = sizeof *info;
++    hb_put_buffer(reply, info, sizeof *info);
++    return true;
++  }
++  case HB_PING: case HB_SET_HAL_INSTRUMENTATION: case HB_NOTIFY_SYSPROPS_CHANGED: case HB_DEBUG:
++    return true;
++  }
++  return false;
++}
++
+ // ---- the Bluetooth HAL's parcels ----------------------------------------------------------------
+ void bt_parcel_get_service(hb_parcel *p, const char *fq_name, const char *instance)
+ {
+@@ -221,32 +303,6 @@ int bt_callback_transact(uint32_t code, hb_reader *r, hb_parcel *reply, uint8_t
+     if (!hb_get_bytes(r, packet, length)) return HB_UNKNOWN_TRANSACTION;
+     *type = h4[code];
+     return 0;
+-  case HB_INTERFACE_CHAIN:
+-    hb_put_string_vec(reply, chain, 3);
+-    return 0;
+-  case HB_INTERFACE_DESCRIPTOR:
+-    hb_put_string(reply, BT_CALLBACKS_1_1);
+-    return 0;
+-  case HB_GET_HASH_CHAIN: {
+-    // hidl_vec<uint8_t[32]>: empty (nothing compares the hashes of a client's callback).
+-    struct hb_hidl_ref *vec = (struct hb_hidl_ref *)(void *)reply->scratch;
+-    memset(vec, 0, sizeof *vec);
+-    reply->scratch_used = sizeof *vec;
+-    unsigned parent = hb_put_buffer(reply, vec, sizeof *vec);
+-    hb_put_embedded(reply, NULL, 0, parent, 0);
+-    return 0;
+-  }
+-  case HB_GET_DEBUG_INFO: {
+-    // DebugInfo { int32 pid; uint64 ptr; int32 arch }: pid -1 and ptr 0 are "not told", arch 1 = 64 bit.
+-    struct { int32_t pid; uint64_t ptr; int32_t arch; } *info = (void *)reply->scratch;
+-    memset(info, 0, sizeof *info);
+-    info->pid = -1; info->arch = 1;
+-    reply->scratch_used = sizeof *info;
+-    hb_put_buffer(reply, info, sizeof *info);
+-    return 0;
+-  }
+-  case HB_PING: case HB_SET_HAL_INSTRUMENTATION: case HB_NOTIFY_SYSPROPS_CHANGED: case HB_DEBUG:
+-    return 0;
++  default: return hb_base_transact(code, chain, 3, reply) ? 0 : HB_UNKNOWN_TRANSACTION;
+   }
+-  return HB_UNKNOWN_TRANSACTION;
+ }
+diff --git a/engine/runtime/bridges/bt/hidl_parcel.h b/engine/runtime/bridges/bt/hidl_parcel.h
+index 3b07351..686ff78 100755
+--- a/engine/runtime/bridges/bt/hidl_parcel.h
++++ b/engine/runtime/bridges/bt/hidl_parcel.h
+@@ -71,6 +71,19 @@ int32_t hb_get_i32(hb_reader *r);
+ bool hb_get_bytes(hb_reader *r, const uint8_t **bytes, size_t *length);
+ // The next strong binder: a handle (true) or a null/local object (false, *handle = 0).
+ bool hb_get_handle(hb_reader *r, uint32_t *handle);
++// A top-level buffer of exactly `length` bytes (a struct or a fixed array: hidl_array<uint8_t, 6> is one of 6 bytes).
++bool hb_get_buffer(hb_reader *r, size_t length, const void **data);
++// The next hidl_vec<T> with elements of `element` bytes. An empty vector's child has a null pointer, which libhwbinder
++// leaves out of the object list (Parcel::writeObject): count 0 then.
++bool hb_get_vec(hb_reader *r, size_t element, const void **data, size_t *count);
++// A bool is one byte padded to four (Parcel::writeBool).
++bool hb_get_bool(hb_reader *r);
++void hb_put_bool(hb_parcel *p, bool value);
++void hb_wipe(hb_parcel *p);                                    // a parcel that carried a key
++
++// What every HIDL object answers (IBase): the interface chain (`chain`, the most derived first), the descriptor, the hash
++// chain, the debug information, a ping. `reply` already holds its status. false: not one of IBase's codes.
++bool hb_base_transact(uint32_t code, const char *const *chain, unsigned count, hb_parcel *reply);
+ 
+ // HIDL transaction codes.
+ enum {
+diff --git a/engine/runtime/bridges/haptics/haptic.c b/engine/runtime/bridges/haptics/haptic.c
+index 7169471..5d8f50e 100644
+--- a/engine/runtime/bridges/haptics/haptic.c
++++ b/engine/runtime/bridges/haptics/haptic.c
+@@ -185,6 +185,75 @@ br_haptic *br_haptic_open_publish(const char *dir)
+   return h;
+ }
+ 
++// ---- the Awinic back end: a LED class device -----------------------------------------------------
++// Phones with an Awinic AW86xxx/AW869x driver of the "aw_vibrator" kind (the Nothing Phone (2): drivers/misc/haptic_hv) have no
++// force-feedback device: the actuator is /sys/class/leds/aw_vibrator. What is written is what that phone's own vibrator service
++// writes (LineageOS, device/nothing/Pong aidl/vibrator): up to 100 ms one play of the short waveform in the chip's RAM, started by
++// `brightness`; longer, the looped waveform for `duration`, started by `activate`. `gain` is 0..128. There is no frequency.
++#define AWINIC_DIR       "/sys/class/leds/aw_vibrator"
++#define AWINIC_SHORT_MS  100u
++#define AWINIC_GAIN_MAX  128u
++typedef struct { char dir[300]; unsigned length_ms, gain; } awinic_ctx;
++
++static int awinic_write(const awinic_ctx *a, const char *attribute, const char *value)
++{
++  char path[340];
++  snprintf(path, sizeof path, "%s/%s", a->dir, attribute);
++  int fd = open(path, O_WRONLY | O_TRUNC | O_CLOEXEC);
++  if (fd < 0) return -errno;
++  const size_t n = strlen(value);
++  int rc = write(fd, value, n) == (ssize_t)n ? 0 : errno ? -errno : -EIO;
++  close(fd);
++  return rc;
++}
++static int awinic_upload(void *ctx, int id, unsigned length_ms, unsigned period_ms, unsigned magnitude)
++{
++  awinic_ctx *a = ctx;
++  (void)id; (void)period_ms;
++  a->length_ms = length_ms;
++  a->gain = magnitude >= LEVEL_MAX ? AWINIC_GAIN_MAX : (magnitude * AWINIC_GAIN_MAX + LEVEL_MAX / 2) / LEVEL_MAX;
++  return 0;
++}
++static int awinic_play(void *ctx, int id, bool on)
++{
++  const awinic_ctx *a = ctx;
++  char length[16], gain[16];
++  (void)id;
++  if (!on) return awinic_write(a, "activate", "0");
++  const bool tap = a->length_ms <= AWINIC_SHORT_MS;
++  snprintf(length, sizeof length, "%u", a->length_ms);
++  snprintf(gain, sizeof gain, "%u", a->gain);
++  int rc = awinic_write(a, "duration", length);
++  if (!rc) rc = awinic_write(a, "index", tap ? "1" : "4");
++  if (!rc && tap) rc = awinic_write(a, "loop", "0 0");
++  if (!rc) rc = awinic_write(a, "vmax", "9000");
++  if (!rc) rc = awinic_write(a, "gain", gain);
++  if (!rc) rc = awinic_write(a, tap ? "brightness" : "activate", "1");
++  return rc;
++}
++static void awinic_close(void *ctx) { free(ctx); }
++static const br_haptic_backend awinic_backend = { .upload = awinic_upload, .play = awinic_play, .close = awinic_close };
++
++br_haptic *br_haptic_open_awinic(const char *dir)
++{
++  static const char *const needed[] = { "duration", "activate", "index", "gain", "vmax", "loop", "brightness" };
++  awinic_ctx *a = calloc(1, sizeof *a);
++  if (!a) return NULL;
++  if (snprintf(a->dir, sizeof a->dir, "%s", dir ? dir : AWINIC_DIR) >= (int)sizeof a->dir) { free(a); return NULL; }
++  for (unsigned i = 0; i < sizeof needed / sizeof *needed; i++) {
++    char path[340];
++    snprintf(path, sizeof path, "%s/%s", a->dir, needed[i]);
++    if (!access(path, W_OK)) continue;
++    if (i) br_log(0, "haptics: %s: %s", path, strerror(errno));       // there is such a device, and it is another kind
++    free(a);
++    return NULL;
++  }
++  br_haptic *h = br_haptic_open_backend(&awinic_backend, a);
++  if (!h) { free(a); return NULL; }
++  br_log(1, "haptics: on: %s (up to %u ms the short waveform, longer the looped one; gain up to %u)", a->dir, AWINIC_SHORT_MS, AWINIC_GAIN_MAX);
++  return h;
++}
++
+ // ---- the evdev force-feedback back end ----------------------------------------------------------
+ // The vendor's wrapper device is looked for by name first: the port's haptics.device_name, the engine's own name without a
+ // port; an empty key means no name is preferred (the first periodic device is taken).
+@@ -266,7 +335,12 @@ static const br_haptic_backend evdev_backend = { .upload = ff_upload, .play = ff
+ br_haptic *br_haptic_open(const char *dev_dir)
+ {
+   char node[300];
+-  if (br_haptic_find(dev_dir, node, sizeof node)) { br_log(0, "haptics: off: no force-feedback device with FF_PERIODIC + FF_SINE under %s", dev_dir ? dev_dir : "/dev/input"); return NULL; }
++  if (br_haptic_find(dev_dir, node, sizeof node)) {
++    br_haptic *led = dev_dir ? NULL : br_haptic_open_awinic(NULL);
++    if (led) return led;
++    br_log(0, "haptics: off: no force-feedback device with FF_PERIODIC + FF_SINE under %s", dev_dir ? dev_dir : "/dev/input");
++    return NULL;
++  }
+   int fd = open(node, O_RDWR | O_CLOEXEC);
+   if (fd < 0) { br_log(0, "haptics: off: %s: %s", node, strerror(errno)); return NULL; }
+   br_haptic *h = br_haptic_open_backend(&evdev_backend, (void *)(intptr_t)fd);
+diff --git a/engine/runtime/bridges/include/bridges/bridges.h b/engine/runtime/bridges/include/bridges/bridges.h
+index 38a7b3f..d741743 100644
+--- a/engine/runtime/bridges/include/bridges/bridges.h
++++ b/engine/runtime/bridges/include/bridges/bridges.h
+@@ -123,6 +123,9 @@ typedef struct br_haptic br_haptic;
+ br_haptic *br_haptic_open(const char *dev_dir);
+ // The same on a caller's back end (tests, another actuator).
+ br_haptic *br_haptic_open_backend(const br_haptic_backend *backend, void *ctx);
++// An Awinic actuator behind the LED class (dir NULL: /sys/class/leds/aw_vibrator). NULL: there is none. br_haptic_open(NULL) takes
++// it when the phone has no force-feedback device.
++br_haptic *br_haptic_open_awinic(const char *dir);
+ // The overlay mode's actuator (no root, no evdev): each request is written to dir/haptic as one line, "SEQ LENGTH_MS
+ // AMPLITUDE\n": SEQ counts the requests (the app acts on a new number), LENGTH_MS 0 and AMPLITUDE 0 stop the motor, AMPLITUDE is
+ // 1..255 as Android's VibrationEffect.createOneShot takes it. NULL when the folder cannot be written (logged).
+diff --git a/engine/runtime/bridges/tests/test_bridges.c b/engine/runtime/bridges/tests/test_bridges.c
+index eca7ac3..e35f853 100644
+--- a/engine/runtime/bridges/tests/test_bridges.c
++++ b/engine/runtime/bridges/tests/test_bridges.c
+@@ -669,6 +669,40 @@ static bool read_line(const char *dir, const char *name, char *line, size_t size
+   return ok;
+ }
+ 
++// The Awinic LED-class actuator (the Nothing Phone (2)): a folder of plain files stands for the driver's attributes.
++static void test_awinic(const char *tmp)
++{
++  static const char *const names[] = { "duration", "activate", "index", "gain", "vmax", "loop", "brightness" };
++  char dir[400], path[480], line[32];
++  snprintf(dir, sizeof dir, "%s/aw_vibrator", tmp);
++  CHECK(br_haptic_open_awinic(dir) == NULL);                 // no such phone
++  mkdir(dir, 0700);
++#define SET(name, value) CHECK(br_publish(dir, name, value) == 0)
++#define IS(name, value) CHECK(read_line(dir, name, line, sizeof line) && !strcmp(line, value))
++  for (unsigned i = 0; i < 6; i++) SET(names[i], "-");
++  CHECK(br_haptic_open_awinic(dir) == NULL);                 // an attribute is missing: another kind of driver
++  SET("brightness", "-");
++  br_haptic *h = br_haptic_open_awinic(dir);
++  CHECK(h != NULL);
++  br_haptic_vib(h, 15, 1000, 0);                             // a tap: the short waveform, started by brightness
++  br_haptic_flush(h);
++  IS("duration", "15"); IS("index", "1"); IS("loop", "0 0"); IS("vmax", "9000"); IS("gain", "128"); IS("brightness", "1"); IS("activate", "-");
++  SET("brightness", "-");
++  br_haptic_vib(h, 400, 1, 0);                               // longer: the looped one, started by activate; the weakest request is felt
++  br_haptic_flush(h);
++  IS("duration", "400"); IS("index", "4"); IS("gain", "20"); IS("activate", "1"); IS("brightness", "-");
++  br_haptic_stop(h);
++  br_haptic_flush(h);
++  IS("activate", "0");
++  br_haptic_vib(h, 400, 1000, 0);
++  br_haptic_close(h);                                        // the motor never outlives the bridge
++  IS("activate", "0");
++#undef SET
++#undef IS
++  for (unsigned i = 0; i < 7; i++) { snprintf(path, sizeof path, "%s/%s", dir, names[i]); unlink(path); }
++  rmdir(dir);
++}
++
+ static void test_publish(const char *tmp)
+ {
+   char dir[400], line[100], path[480];
+@@ -1607,7 +1641,9 @@ static void test_port_wifi(void)
+   CHECK(!strcmp(br_wifi_ifname(NULL), "wlan0") && strstr(port_said, "wifi.interface"));
+   port_said[0] = 0;
+   port_text("wifi.supplicant=hidl\n");
+-  CHECK(br_supplicant_service_name(name, sizeof name) == -ENOTSUP && strstr(port_said, "AIDL supplicant only"));
++  CHECK(br_supplicant_service_name(name, sizeof name) == 0 && !strcmp(name, "android.hardware.wifi.supplicant@1.0::ISupplicant/default"));
++  port_text("wifi.supplicant=wext\n");
++  CHECK(br_supplicant_service_name(name, sizeof name) == -ENOTSUP && strstr(port_said, "AIDL or the HIDL supplicant only"));
+   port_text("wifi.supplicant=\n");
+   CHECK(br_supplicant_service_name(name, sizeof name) == -ENOTSUP);
+   port_text("wifi.supplicant_instance=\n");
+@@ -1675,6 +1711,7 @@ int main(void)
+   test_bridge_brightness(tmp);
+   test_bridge_battery(tmp);
+   test_publish(tmp);
++  test_awinic(tmp);
+   test_baseband();
+   test_baseband_off();
+   test_baseband_direct();
+diff --git a/engine/runtime/bridges/tests/test_hidl_supplicant.c b/engine/runtime/bridges/tests/test_hidl_supplicant.c
+new file mode 100644
+index 0000000..04d934e
+--- /dev/null
++++ b/engine/runtime/bridges/tests/test_hidl_supplicant.c
+@@ -0,0 +1,623 @@
++// SPDX-License-Identifier: MIT
++// The HIDL supplicant client (wifi/supplicant_hidl.c, wifi/hidl_binder.c, through wifi/supplicant.c with the port's
++// wifi.supplicant="hidl") against a real binder driver: a private binderfs (`make test-binder`). A child process plays
++// hwservicemanager and android.hardware.wifi.supplicant@1.x::ISupplicant/default. Its parcels are written and read by code of its
++// own here, not by hidl_parcel.c, after libhwbinder's Parcel.cpp and hidl-gen's stubs:
++//   - a buffer object whose pointer is null is in the data and not among the objects (an empty hidl_vec's child);
++//   - a null interface is a zero flat object, not among the objects;
++//   - every method checks the token of the interface that declares it (BAD_TYPE);
++//   - registerCallback_1_x asks the callback for its interface chain before it answers (castFrom).
++// After wpa_supplicant's hidl/1.4 service it refuses the old registerCallback, key management, protocol and cipher setters
++// ("deprecated"), and masks with bits it does not know. Run as version 1.4, 1.2 and 1.0.
++// Not tested here: the real libhwbinder, SELinux, the vendor's supplicant. That is `wifictl status` on the phone.
++#define _GNU_SOURCE
++#include "bridges/bridges.h"
++#include "bridges/port.h"
++#include "../wifi/supplicant.h"
++#include <errno.h>
++#include <fcntl.h>
++#include <linux/android/binder.h>
++#include <linux/android/binderfs.h>
++#include <signal.h>
++#include <stdarg.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/ioctl.h>
++#include <sys/mman.h>
++#include <sys/prctl.h>
++#include <sys/wait.h>
++#include <unistd.h>
++
++static int failures, checks;
++#define CHECK(cond) do { checks++; if (!(cond)) { failures++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); fflush(stdout); } } while (0)
++static void log_line(int level, const char *line) { printf("  [%s] %s\n", level == 0 ? "E" : level == 1 ? "I" : "D", line); fflush(stdout); }
++
++// ================================ the fake (child) ================================
++static int fd = -1, note_fd = -1, minor_v;
++static void note(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
++static void note(const char *fmt, ...)
++{
++  char line[200];
++  va_list ap;
++  va_start(ap, fmt);
++  int n = vsnprintf(line, sizeof line - 1, fmt, ap);
++  va_end(ap);
++  line[n++] = '\n';
++  (void)!write(note_fd, line, (size_t)n);
++}
++#define SCHECK(cond) do { if (!(cond)) note("FAKE FAIL %d: %s", __LINE__, #cond); } while (0)
++
++typedef struct { uint64_t ptr; uint32_t size; uint8_t owns, pad[3]; } hvec;        // hidl_vec, hidl_string
++_Static_assert(sizeof(hvec) == 16, "hidl_vec");
++
++// ---- a writer ----
++typedef struct { uint8_t d[2048]; size_t n; binder_size_t off[24]; unsigned noff; size_t sg; uint8_t heap[2048]; size_t h; } wr;
++static void *keep(wr *w, const void *p, size_t n) { void *at = w->heap + w->h; if (p) memcpy(at, p, n); else memset(at, 0, n); w->h += (n + 7) & ~7ul; return at; }
++static void put(wr *w, const void *p, size_t n) { memset(w->d + w->n, 0, (n + 3) & ~3ul); memcpy(w->d + w->n, p, n); w->n += (n + 3) & ~3ul; }
++static void put32(wr *w, uint32_t v) { put(w, &v, 4); }
++static void putbool(wr *w, bool v) { uint8_t b = v; put(w, &b, 1); }
++static unsigned putbuf(wr *w, const void *p, size_t n, long parent, size_t at)
++{
++  struct binder_buffer_object o = { .hdr.type = BINDER_TYPE_PTR, .buffer = (binder_uintptr_t)(uintptr_t)p, .length = n };
++  if (parent >= 0) { o.flags = BINDER_BUFFER_FLAG_HAS_PARENT; o.parent = (binder_size_t)parent; o.parent_offset = at; }
++  unsigned index = w->noff;
++  if (p) { w->off[w->noff++] = w->n; w->sg += (n + 7) & ~7ul; }
++  put(w, &o, sizeof o);
++  return index;
++}
++static void putvec(wr *w, const void *p, unsigned count, size_t element)
++{
++  hvec v = { .ptr = count ? (uint64_t)(uintptr_t)keep(w, p, count * element) : 0, .size = count };
++  unsigned parent = putbuf(w, keep(w, &v, sizeof v), sizeof v, -1, 0);
++  putbuf(w, (void *)(uintptr_t)v.ptr, count * element, parent, 0);
++}
++static void putbinder(wr *w, uint64_t object)
++{
++  struct flat_binder_object o = { 0 };
++  if (object) { o.hdr.type = BINDER_TYPE_BINDER; o.flags = 0x100; o.binder = o.cookie = object; w->off[w->noff++] = w->n; }
++  else o.hdr.type = BINDER_TYPE_BINDER;
++  put(w, &o, sizeof o);
++}
++static void putstatus(wr *w, uint32_t code, const char *message)       // Status::ok(), then SupplicantStatus
++{
++  struct { uint32_t code, pad; hvec message; } s = { .code = code, .message = { .ptr = (uint64_t)(uintptr_t)keep(w, message, strlen(message) + 1), .size = (uint32_t)strlen(message) } };
++  put32(w, 0);
++  unsigned parent = putbuf(w, keep(w, &s, sizeof s), sizeof s, -1, 0);
++  putbuf(w, (void *)(uintptr_t)s.message.ptr, s.message.size + 1u, parent, 8);
++}
++
++// ---- a reader ----
++typedef struct { const uint8_t *d; size_t n, at; const binder_size_t *off; unsigned noff, next; bool bad; } rd;
++static const void *get(rd *r, size_t n) { size_t p = (n + 3) & ~3ul; if (r->bad || r->at + p > r->n) { r->bad = true; return NULL; } const void *at = r->d + r->at; r->at += p; return at; }
++static uint32_t get32(rd *r) { uint32_t v = 0; const void *p = get(r, 4); if (p) memcpy(&v, p, 4); return v; }
++static bool getbool(rd *r) { const uint8_t *p = get(r, 1); if (!p) return false; SCHECK(p[0] <= 1 && !p[1] && !p[2] && !p[3]); return p[0]; }
++static const char *getcstr(rd *r) { const char *s = (const char *)r->d + r->at; size_t n = strnlen(s, r->n - r->at); if (r->at + n >= r->n) { r->bad = true; return ""; } get(r, n + 1); return s; }
++static const void *getbuf(rd *r, size_t length, long parent, size_t at)
++{
++  struct binder_buffer_object o;
++  if (r->next >= r->noff || r->off[r->next] != r->at) { r->bad = true; return NULL; }
++  const void *p = get(r, sizeof o);
++  if (!p) return NULL;
++  memcpy(&o, p, sizeof o);
++  r->next++;
++  if (o.hdr.type != BINDER_TYPE_PTR || o.length != length || (parent < 0) != !(o.flags & BINDER_BUFFER_FLAG_HAS_PARENT) ||
++      (parent >= 0 && (o.parent != (binder_size_t)parent || o.parent_offset != at))) { r->bad = true; return NULL; }
++  return (const void *)(uintptr_t)o.buffer;
++}
++static const void *getvec(rd *r, unsigned *count, unsigned element, unsigned extra)     // extra 1: a string's terminator
++{
++  unsigned index = r->next;
++  const hvec *v = getbuf(r, sizeof *v, -1, 0);
++  *count = 0;
++  if (!v) return NULL;
++  const void *p = getbuf(r, (size_t)v->size * element + extra, index, 0);
++  if ((uint64_t)(uintptr_t)p != v->ptr) { r->bad = true; return NULL; }
++  *count = v->size;
++  return p;
++}
++static const char *getstr(rd *r) { unsigned n; const char *s = getvec(r, &n, 1, 1); if (!s || s[n] || strlen(s) != n) { r->bad = true; return ""; } return s; }
++
++// ---- the driver ----
++static void bw(const void *p, size_t n)
++{
++  struct binder_write_read b = { .write_size = n, .write_buffer = (binder_uintptr_t)(uintptr_t)p };
++  while (b.write_consumed < b.write_size) if (ioctl(fd, BINDER_WRITE_READ, &b) < 0 && errno != EINTR) { note("FAKE FAIL write %d", errno); _exit(92); }
++}
++static void give_back(binder_uintptr_t buffer) { struct { uint32_t c; binder_uintptr_t b; } __attribute__((packed)) o = { BC_FREE_BUFFER, buffer }; bw(&o, sizeof o); }
++static void sendp(uint32_t cmd, uint32_t handle, uint32_t code, uint32_t flags, const wr *w)
++{
++  struct { uint32_t c; struct binder_transaction_data_sg s; } __attribute__((packed)) o;
++  memset(&o, 0, sizeof o);
++  o.c = cmd;
++  o.s.transaction_data.target.handle = handle; o.s.transaction_data.code = code; o.s.transaction_data.flags = flags;
++  o.s.transaction_data.data_size = w->n; o.s.transaction_data.offsets_size = w->noff * sizeof(binder_size_t);
++  o.s.transaction_data.data.ptr.buffer = (binder_uintptr_t)(uintptr_t)w->d; o.s.transaction_data.data.ptr.offsets = (binder_uintptr_t)(uintptr_t)w->off;
++  o.s.buffers_size = w->sg;
++  bw(&o, sizeof o);
++}
++static void send_status(int32_t status)
++{
++  struct { uint32_t c; struct binder_transaction_data t; } __attribute__((packed)) o;
++  memset(&o, 0, sizeof o);
++  o.c = BC_REPLY; o.t.flags = TF_STATUS_CODE; o.t.data_size = 4; o.t.data.ptr.buffer = (binder_uintptr_t)(uintptr_t)&status;
++  bw(&o, sizeof o);
++}
++static void serve(const struct binder_transaction_data *t);
++static void open_reader(rd *r, const struct binder_transaction_data *t)
++{ *r = (rd){ .d = (const void *)(uintptr_t)t->data.ptr.buffer, .n = t->data_size, .off = (const void *)(uintptr_t)t->data.ptr.offsets, .noff = (unsigned)(t->offsets_size / 8) }; }
++
++// Reads until a reply (into *reply; false: the call failed), serving what comes meanwhile. reply NULL: only one-way sends done.
++static bool pump(struct binder_transaction_data *reply)
++{
++  for (;;) {
++    uint32_t buffer[128];
++    struct binder_write_read b = { .read_size = sizeof buffer, .read_buffer = (binder_uintptr_t)(uintptr_t)buffer };
++    if (ioctl(fd, BINDER_WRITE_READ, &b) < 0) { if (errno == EINTR) continue; _exit(93); }
++    const uint8_t *p = (const uint8_t *)buffer, *end = p + b.read_consumed;
++    bool complete = false, done = false, ok = false;
++    while (p + 4 <= end) {
++      uint32_t c;
++      memcpy(&c, p, 4);
++      p += 4;
++      struct binder_transaction_data t;
++      if (c == BR_TRANSACTION || c == BR_REPLY) memcpy(&t, p, sizeof t);
++      if (c == BR_INCREFS || c == BR_ACQUIRE) {
++        struct { uint32_t c; struct binder_ptr_cookie k; } __attribute__((packed)) o = { .c = c == BR_INCREFS ? BC_INCREFS_DONE : BC_ACQUIRE_DONE };
++        memcpy(&o.k, p, sizeof o.k);
++        bw(&o, sizeof o);
++      } else if (c == BR_TRANSACTION) serve(&t);
++      else if (c == BR_REPLY) { if (reply) { *reply = t; done = ok = true; } else give_back(t.data.ptr.buffer); }
++      else if (c == BR_DEAD_REPLY || c == BR_FAILED_REPLY) { note("FAKE FAIL call failed 0x%x", c); done = true; }
++      else if (c == BR_DEAD_BINDER) { note("the client died"); binder_uintptr_t k; memcpy(&k, p, 8); struct { uint32_t c; binder_uintptr_t k; } __attribute__((packed)) o = { BC_DEAD_BINDER_DONE, k }; bw(&o, sizeof o); }
++      else if (c == BR_TRANSACTION_COMPLETE) complete = true;
++      p += _IOC_SIZE(c);
++    }
++    if (done) return ok;
++    if (complete && !reply) return true;
++  }
++}
++
++// ---- the services ----
++enum { OBJ_SUPPLICANT = 0x10, OBJ_IFACE = 0x20, OBJ_NETWORK = 0x100 };
++static unsigned lookups, lazy = 2;
++static bool have_iface, have_callback;
++static uint32_t callback;
++static int next_network = 2;
++static bool present[16] = { true, true };
++static char ssid[33];
++static const uint8_t bssid[6] = { 1, 2, 3, 4, 5, 6 };
++#define I(v, n) "android.hardware.wifi.supplicant@" v "::" n
++
++static void cb(uint32_t code, const char *token, wr *w)      // w holds the arguments; the token goes first
++{
++  wr *o = calloc(1, sizeof *o);
++  put(o, token, strlen(token) + 1);
++  size_t shift = o->n;
++  memcpy(o->d + o->n, w->d, w->n);
++  o->n += w->n;
++  for (unsigned i = 0; i < w->noff; i++) o->off[o->noff++] = w->off[i] + shift;
++  o->sg = w->sg;
++  sendp(BC_TRANSACTION_SG, callback, code, TF_ONE_WAY, o);
++  (void)pump(NULL);
++  free(o);
++  free(w);
++}
++static wr *neww(void) { return calloc(1, sizeof(wr)); }
++static void state(uint32_t s)
++{
++  wr *w = neww();
++  put32(w, s); putbuf(w, keep(w, s >= 5 ? bssid : NULL, 6), 6, -1, 0); put32(w, (uint32_t)next_network - 1);
++  putvec(w, ssid, s >= 5 ? (unsigned)strlen(ssid) : 0, 1);                       // no network yet: an empty Ssid
++  if (minor_v >= 3) { putbool(w, false); cb(29, I("1.3", "ISupplicantStaIfaceCallback"), w); }
++  else cb(3, I("1.0", "ISupplicantStaIfaceCallback"), w);
++}
++static void disconnected(bool local, uint32_t reason)
++{
++  wr *w = neww();
++  putbuf(w, keep(w, bssid, 6), 6, -1, 0); putbool(w, local); put32(w, reason);
++  cb(8, I("1.0", "ISupplicantStaIfaceCallback"), w);
++}
++static void rejected(uint32_t status, bool timed_out)
++{
++  wr *w = neww();
++  if (minor_v >= 4) {
++    struct { hvec ssid; uint8_t bssid[6]; uint32_t status; bool timed_out, mbo; uint8_t reason; bool oce; uint32_t delta, delay; } j = { .status = status, .timed_out = timed_out };
++    _Static_assert(sizeof j == 40, "AssociationRejectionData");
++    memcpy(j.bssid, bssid, 6);
++    j.ssid.ptr = (uint64_t)(uintptr_t)keep(w, ssid, strlen(ssid)); j.ssid.size = (uint32_t)strlen(ssid);
++    unsigned parent = putbuf(w, keep(w, &j, sizeof j), sizeof j, -1, 0);
++    putbuf(w, (void *)(uintptr_t)j.ssid.ptr, j.ssid.size, parent, 0);
++    cb(32, I("1.4", "ISupplicantStaIfaceCallback"), w);
++  } else { putbuf(w, keep(w, bssid, 6), 6, -1, 0); put32(w, status); putbool(w, timed_out); cb(9, I("1.0", "ISupplicantStaIfaceCallback"), w); }
++}
++static void selected(void)
++{
++  if (!have_callback) return;
++  wr *w = neww();
++  put32(w, (uint32_t)next_network - 1);
++  cb(1, I("1.0", "ISupplicantStaIfaceCallback"), w);                             // onNetworkAdded: one the bridge does not use
++  disconnected(true, 3);
++  state(3);
++  if (!strcmp(ssid, "missing")) {
++    if (minor_v >= 4) for (int i = 0; i < 2; i++) { w = neww(); putvec(w, ssid, (unsigned)strlen(ssid), 1); cb(33, I("1.4", "ISupplicantStaIfaceCallback"), w); }
++    return;
++  }
++  state(5);
++  if (!strcmp(ssid, "reject")) { rejected(17, false); return; }
++  if (!strcmp(ssid, "timeout")) { rejected(1, true); }                           // timed out: it tries again, and joins
++  state(6);
++  state(7);
++  if (!strcmp(ssid, "wrongkey")) { disconnected(false, 15); state(0); return; }
++  if (!strcmp(ssid, "authtime")) { w = neww(); putbuf(w, keep(w, bssid, 6), 6, -1, 0); cb(10, I("1.0", "ISupplicantStaIfaceCallback"), w); return; }
++  state(8);
++  state(9);
++  if (!strcmp(ssid, "drops")) { usleep(200000); disconnected(false, 4); state(0); }
++}
++
++static void ask_callback(void)       // castFrom: interfaceChain, and what a debugger asks
++{
++  static const char *const want[] = { I("1.4", "ISupplicantStaIfaceCallback"), I("1.3", "ISupplicantStaIfaceCallback"), I("1.2", "ISupplicantStaIfaceCallback"),
++                                      I("1.1", "ISupplicantStaIfaceCallback"), I("1.0", "ISupplicantStaIfaceCallback"), "android.hidl.base@1.0::IBase" };
++  static const uint32_t codes[] = { 0x0f43484e, 0x0f445343, 0x0f504e47, 0x0f524546 };
++  for (unsigned k = 0; k < 4; k++) {
++    wr *w = neww();
++    struct binder_transaction_data t;
++    rd r;
++    put(w, "android.hidl.base@1.0::IBase", 29);
++    sendp(BC_TRANSACTION_SG, callback, codes[k], 0, w);
++    free(w);
++    if (!pump(&t)) continue;
++    SCHECK(!(t.flags & TF_STATUS_CODE));
++    open_reader(&r, &t);
++    SCHECK(get32(&r) == 0);
++    if (k == 0) {
++      const hvec *v = getbuf(&r, 16, -1, 0);
++      SCHECK(v && v->size == 6);
++      const hvec *s = v ? getbuf(&r, 16u * v->size, 0, 0) : NULL;
++      for (unsigned i = 0; s && i < v->size && i < 6; i++) { const char *text = getbuf(&r, s[i].size + 1u, 1, 16 * i); SCHECK(text && !strcmp(text, want[i])); }
++    } else if (k == 1) SCHECK(!strcmp(getstr(&r), want[0]));
++    else if (k == 3) SCHECK(getbuf(&r, 24, -1, 0) != NULL);
++    SCHECK(!r.bad && r.at == r.n);
++    give_back(t.data.ptr.buffer);
++  }
++}
++
++static bool token(rd *r, const char *want) { const char *t = getcstr(r); bool ok = !strcmp(t, want); if (!ok) note("FAKE FAIL token %s, not %s", t, want); return ok; }
++static bool get_iface(rd *r)          // IfaceInfo: true when it is STA wlan0
++{
++  struct info { uint32_t type, pad; hvec name; };
++  unsigned index = r->next;
++  const struct info *i = getbuf(r, 24, -1, 0);
++  const char *name = i ? getbuf(r, i->name.size + 1u, index, 8) : NULL;
++  bool ok = name && i->type == 0 && !strcmp(name, "wlan0") && (uint64_t)(uintptr_t)name == i->name.ptr;
++  SCHECK(ok);
++  return ok;
++}
++
++static int32_t supplicant(uint32_t code, rd *r, wr *w)
++{
++  if (code >= 9 && minor_v < 1) return -74;
++  if (!token(r, code >= 9 ? I("1.1", "ISupplicant") : I("1.0", "ISupplicant"))) return -2147483647;
++  if (code != 1 && code != 9 && code != 10) return -74;
++  get_iface(r);
++  if (code == 1) { if (have_iface) { putstatus(w, 0, ""); putbinder(w, OBJ_IFACE); } else { putstatus(w, 4, ""); putbinder(w, 0); } }
++  if (code == 9) { SCHECK(!have_iface); have_iface = true; note("addInterface"); putstatus(w, 0, ""); putbinder(w, OBJ_IFACE); }
++  if (code == 10) { have_iface = false; note("removeInterface"); putstatus(w, 0, ""); }
++  return 0;
++}
++
++static int32_t station(uint32_t code, rd *r, wr *w)
++{
++  static const int last[] = { 41, 42, 49, 56, 63 };
++  if ((int)code > last[minor_v]) return -74;
++  const char *want = code <= 13 ? I("1.0", "ISupplicantIface") : code <= 41 ? I("1.0", "ISupplicantStaIface") : code <= 42 ? I("1.1", "ISupplicantStaIface")
++                     : code <= 49 ? I("1.2", "ISupplicantStaIface") : code <= 56 ? I("1.3", "ISupplicantStaIface") : I("1.4", "ISupplicantStaIface");
++  if (!token(r, want)) return -2147483647;
++  static const uint32_t newest[] = { 14, 42, 43, 50, 58 };
++  switch (code) {
++  case 14: case 42: case 43: case 50: case 58: {
++    if (code != newest[minor_v]) { note("deprecated registerCallback %u", code); putstatus(w, 1, "deprecated"); return 0; }
++    struct flat_binder_object o;
++    SCHECK(r->next < r->noff && r->off[r->next] == r->at);
++    const void *p = get(r, sizeof o);
++    if (!p) return -22;
++    memcpy(&o, p, sizeof o);
++    r->next++;
++    SCHECK(o.hdr.type == BINDER_TYPE_HANDLE);
++    callback = o.handle;
++    struct { uint32_t a, h, b, i, c, j; binder_uintptr_t k; } __attribute__((packed)) hold = { BC_INCREFS, callback, BC_ACQUIRE, callback, BC_REQUEST_DEATH_NOTIFICATION, callback, 7 };
++    bw(&hold, sizeof hold);
++    ask_callback();
++    have_callback = true;
++    note("registerCallback %u", code);
++    putstatus(w, 0, "");
++    return 0;
++  }
++  case 3: SCHECK(next_network < 16); present[next_network] = true; putstatus(w, 0, ""); putbinder(w, OBJ_NETWORK + (uint64_t)next_network); note("addNetwork %d", next_network++); return 0;
++  case 4: { uint32_t id = get32(r); if (id > 15 || !present[id]) { putstatus(w, 9, ""); return 0; } present[id] = false; note("removeNetwork %u", id); putstatus(w, 0, ""); return 0; }
++  case 6: { uint32_t ids[16]; unsigned n = 0; for (unsigned i = 0; i < 16; i++) if (present[i]) ids[n++] = i; putstatus(w, 0, ""); putvec(w, ids, n, 4); note("listNetworks %u", n); return 0; }
++  case 17: note("disconnect"); putstatus(w, 0, ""); return 0;
++  case 24: putstatus(w, 0, ""); putbuf(w, keep(w, "\x02\x11\x22\x33\x44\x55", 6), 6, -1, 0); return 0;
++  default: return -74;
++  }
++}
++
++static void mask(wr *w, rd *r, const char *name, uint32_t known) { uint32_t v = get32(r); if (v & ~known) { note("%s refused 0x%x", name, v); putstatus(w, 2, ""); } else { note("%s %u", name, v); putstatus(w, 0, ""); } }
++static int32_t network(int id, uint32_t code, rd *r, wr *w)
++{
++  static const int last[] = { 72, 74, 88, 104, 113 };
++  if ((int)code > last[minor_v]) return -74;
++  const char *want = code <= 3 ? I("1.0", "ISupplicantNetwork") : code <= 72 ? I("1.0", "ISupplicantStaNetwork") : code <= 74 ? I("1.1", "ISupplicantStaNetwork")
++                     : code <= 88 ? I("1.2", "ISupplicantStaNetwork") : code <= 104 ? I("1.3", "ISupplicantStaNetwork") : I("1.4", "ISupplicantStaNetwork");
++  if (!token(r, want)) return -2147483647;
++  const uint32_t km = minor_v >= 2 ? 0x4u | 0x2u | 0x100u | 0x400u | 0x400000u : 0x4u | 0x2u, c = 0x18u | (minor_v >= 2 ? 0x100u : 0) | (minor_v >= 4 ? 0x40u : 0);
++  static const uint32_t key[] = { 8, 8, 75, 91, 91 }, proto[] = { 9, 9, 9, 93, 93 }, group[] = { 11, 11, 79, 95, 105 }, pair[] = { 12, 12, 77, 97, 107 };
++  unsigned n;
++  if (code == key[minor_v]) mask(w, r, "setKeyMgmt", km);
++  else if (code == proto[minor_v]) mask(w, r, "setProto", 3);
++  else if (code == group[minor_v]) mask(w, r, "setGroupCipher", c);
++  else if (code == pair[minor_v]) mask(w, r, "setPairwiseCipher", c);
++  else switch (code) {
++  case 8: case 9: case 11: case 12: case 75: case 77: case 79: case 95: case 97: note("deprecated setter %u", code); putstatus(w, 1, "deprecated"); break;
++  case 1: putstatus(w, 0, ""); put32(w, (uint32_t)id); break;
++  case 5: { const void *p = getvec(r, &n, 1, 0); SCHECK(p && n <= 32); memcpy(ssid, p, n); ssid[n] = 0; note("setSsid %s", ssid); putstatus(w, 0, ""); break; }
++  case 7: note("setScanSsid %d", getbool(r)); putstatus(w, 0, ""); break;
++  case 13: note("setPskPassphrase %s", getstr(r)); putstatus(w, 0, ""); break;
++  case 14: { const uint8_t *k = getbuf(r, 32, -1, 0); SCHECK(k != NULL); if (k) note("setPsk %02x..%02x", k[0], k[31]); putstatus(w, 0, ""); break; }
++  case 17: note("setRequirePmf %d", getbool(r)); putstatus(w, 0, ""); break;
++  case 87: note("setSaePassword %s", getstr(r)); putstatus(w, 0, ""); break;
++  case 112: { const uint8_t *m = get(r, 1); note("setSaeH2eMode %d", m ? *m : -1); putstatus(w, 0, ""); break; }
++  case 66: note("select %d", id); putstatus(w, 0, ""); break;
++  default: return -74;
++  }
++  return 0;
++}
++
++static void serve(const struct binder_transaction_data *t)
++{
++  rd r;
++  wr *w = neww();
++  int32_t rc = -74;
++  uint64_t object = t->cookie;
++  open_reader(&r, t);
++  if (object == 0 && t->code == 1) {          // IServiceManager::get(fqName, name)
++    rc = 0;
++    SCHECK(token(&r, "android.hidl.manager@1.0::IServiceManager"));
++    char name[80];
++    snprintf(name, sizeof name, "%s", getstr(&r));
++    bool there = !strcmp(name, I("1.0", "ISupplicant")) && !strcmp(getstr(&r), "default") && ++lookups > lazy;
++    put32(w, 0);
++    putbinder(w, there ? OBJ_SUPPLICANT : 0);
++  } else if (object == OBJ_SUPPLICANT) rc = supplicant(t->code, &r, w);
++  else if (object == OBJ_IFACE) rc = station(t->code, &r, w);
++  else if (object >= OBJ_NETWORK && object < OBJ_NETWORK + 16) rc = network((int)(object - OBJ_NETWORK), t->code, &r, w);
++  if (!rc) { SCHECK(!r.bad); SCHECK(r.at == r.n); SCHECK(r.next == r.noff); }     // every byte and object of the request was the method's
++  bool select = !rc && object >= OBJ_NETWORK && t->code == 66;
++  give_back(t->data.ptr.buffer);
++  if (rc) send_status(rc); else sendp(BC_REPLY_SG, 0, 0, 0, w);
++  free(w);
++  if (select) selected();
++}
++
++static void run_fake(int out, bool iface, int version, unsigned lazy_lookups)
++{
++  struct binder_version v = { 0 };
++  uint32_t threads = 0, enter = BC_ENTER_LOOPER;
++  prctl(PR_SET_PDEATHSIG, SIGKILL);
++  note_fd = out; have_iface = iface; minor_v = version; lazy = lazy_lookups;
++  fd = open(getenv("ONEIOS_HWBINDER"), O_RDWR | O_CLOEXEC);
++  if (fd < 0 || ioctl(fd, BINDER_VERSION, &v) || mmap(NULL, 1 << 20, PROT_READ, MAP_PRIVATE, fd, 0) == MAP_FAILED || ioctl(fd, BINDER_SET_MAX_THREADS, &threads)) _exit(90);
++  int rc = -1;
++  for (int i = 0; i < 40 && (rc = ioctl(fd, BINDER_SET_CONTEXT_MGR, 0)) && errno == EBUSY; i++) usleep(50000);
++  if (rc) _exit(91);
++  bw(&enter, 4);
++  note("ready");
++  for (;;) (void)pump(&(struct binder_transaction_data){ 0 });
++}
++
++// ================================ the client (parent) ================================
++static volatile int events[8];
++static volatile uint32_t statuses[8], codes[8];
++static volatile unsigned nevents;
++static void on_event(void *ctx, int event, uint32_t status, uint32_t code)
++{ (void)ctx; unsigned i = nevents; if (i < 8) { events[i] = event; statuses[i] = status; codes[i] = code; nevents = i + 1; } }
++static bool wait_events(unsigned n) { for (unsigned i = 0; i < 300 && nevents < n; i++) usleep(10000); return nevents >= n; }
++
++static pid_t start_fake(int *out, bool iface, int version, unsigned lazy_lookups)
++{
++  int fds[2];
++  char line[8] = "";
++  if (pipe(fds)) return -1;
++  pid_t pid = fork();
++  if (!pid) { close(fds[0]); run_fake(fds[1], iface, version, lazy_lookups); }
++  close(fds[1]);
++  *out = fds[0];
++  CHECK(read(fds[0], line, 6) == 6 && !memcmp(line, "ready\n", 6));
++  return pid;
++}
++static char *stop_fake(pid_t pid, int out)
++{
++  static char text[16384];
++  size_t n = 0;
++  kill(pid, SIGKILL);
++  waitpid(pid, NULL, 0);
++  for (ssize_t got; n < sizeof text - 1 && (got = read(out, text + n, sizeof text - 1 - n)) > 0;) n += (size_t)got;
++  text[n] = 0;
++  close(out);
++  CHECK(!strstr(text, "FAKE FAIL"));
++  if (strstr(text, "FAKE FAIL")) printf("%s\n", text);
++  return text;
++}
++static void in_order(const char *log, const char *const *want, unsigned n)
++{
++  const char *at = log;
++  for (unsigned i = 0; i < n; i++) {
++    const char *found = strstr(at, want[i]);
++    CHECK(found != NULL);
++    if (!found) { printf("  not found after the last match:\n%s  the fake's log:\n%s\n", want[i], log); return; }
++    at = found + strlen(want[i]);
++  }
++}
++static void binderfs_add(const char *path)
++{
++  const char *slash = strrchr(path, '/');
++  char control[512];
++  if (!slash || access(path, F_OK) == 0) return;
++  snprintf(control, sizeof control, "%.*s/binder-control", (int)(slash - path), path);
++  int c = open(control, O_RDWR | O_CLOEXEC);
++  struct binderfs_device d = { 0 };
++  if (c < 0) return;
++  snprintf(d.name, sizeof d.name, "%s", slash + 1);
++  if (ioctl(c, BINDER_CTL_ADD, &d)) printf("test_hidl_supplicant: BINDER_CTL_ADD %s: %s\n", d.name, strerror(errno));
++  close(c);
++}
++
++static struct ow_join net(const char *name, unsigned security, const char *key)
++{
++  struct ow_join j = { .security = security, .ssid_length = (uint8_t)strlen(name), .key_length = (uint8_t)strlen(key) };
++  memcpy(j.ssid, name, strlen(name));
++  memcpy(j.key, key, strlen(key));
++  return j;
++}
++
++int main(void)
++{
++  setvbuf(stdout, NULL, _IOLBF, 0);
++  br_log_sink = log_line;
++  const char *device = getenv("ONEIOS_HWBINDER");
++  if (device) binderfs_add(device);
++  if (!device || access(device, R_OK | W_OK)) { printf("test_hidl_supplicant: set ONEIOS_HWBINDER to a binderfs binder device (make test-binder does)\n"); return 77; }
++  char port[] = "/tmp/hidl-sup-port-XXXXXX";
++  int f = mkstemp(port), out;
++  static const char text[] = "port.format=1\nwifi.supplicant=hidl\n";
++  CHECK(f >= 0 && write(f, text, sizeof text - 1) == (ssize_t)sizeof text - 1);
++  close(f);
++  char because[200] = "";
++  CHECK(br_port_load(port, because, sizeof because) == 0);
++  if (*because) printf("port: %s\n", because);
++  unlink(port);
++  const uint8_t wpa2[28] = { 0, 4, 'h', 'o', 'm', 'e', 48, 20, 1, 0, 0x00, 0x0f, 0xac, 4, 1, 0, 0x00, 0x0f, 0xac, 4, 1, 0, 0x00, 0x0f, 0xac, 2, 0x0c, 0 };
++  uint8_t wpa3[28];
++  memcpy(wpa3, wpa2, 28);
++  wpa3[25] = 8;
++  uint8_t mac[6];
++  int32_t ids[8], poll[5];
++  unsigned n;
++
++  // 1. Version 1.4 (the Phone (2)): a lazy service with no interface, and joins of every outcome.
++  pid_t pid = start_fake(&out, false, 4, 2);
++  CHECK(br_supplicant_open("wlan0", 0, on_event, NULL) == NULL);             // not registered yet, no time to wait
++  br_supplicant *s = br_supplicant_open("wlan0", 3000, on_event, NULL);
++  CHECK(s != NULL);
++  if (!s) { stop_fake(pid, out); printf("hidl supplicant: %d checks, %d failed\n", checks, failures); return 1; }
++  struct ow_join j = net("home", OW_SECURITY_AUTO, "passphrase");
++#define OUTCOME(join, ies, count) do { const uint8_t *with = ies; nevents = 0; CHECK(br_supplicant_join(s, &(join), with, with ? 28 : 0) == 0); CHECK(wait_events(count)); } while (0)
++  OUTCOME(j, wpa2, 1);
++  CHECK(events[0] == BR_SUPPLICANT_JOINED);
++  n = 8;
++  CHECK(br_supplicant_status(s, mac, ids, &n, poll) == 0 && n == 1 && ids[0] == 2 && mac[0] == 2 && mac[5] == 0x55);
++  j = net("wrongkey", OW_SECURITY_AUTO, "12345678");
++  OUTCOME(j, wpa2, 1);
++  CHECK(events[0] == BR_SUPPLICANT_JOIN_FAILED && statuses[0] == OW_JOIN_AUTH && codes[0] == 15);
++  j = net("missing", OW_SECURITY_OPEN, "");
++  OUTCOME(j, NULL, 1);
++  CHECK(events[0] == BR_SUPPLICANT_JOIN_FAILED && statuses[0] == OW_JOIN_NO_NETWORK);
++  struct ow_join raw = net("reject", OW_SECURITY_AUTO, "");
++  raw.key_length = 32; raw.key_raw = 1; raw.key[0] = 0xaa; raw.key[31] = 0xbb;
++  OUTCOME(raw, wpa2, 1);
++  CHECK(events[0] == BR_SUPPLICANT_JOIN_FAILED && statuses[0] == OW_JOIN_REJECTED && codes[0] == 17);
++  j = net("timeout", OW_SECURITY_AUTO, "12345678");                          // timed_out: not a verdict
++  OUTCOME(j, wpa2, 1);
++  CHECK(events[0] == BR_SUPPLICANT_JOINED);
++  j = net("authtime", OW_SECURITY_AUTO, "12345678");
++  OUTCOME(j, wpa2, 1);
++  CHECK(events[0] == BR_SUPPLICANT_JOIN_FAILED && statuses[0] == OW_JOIN_AUTH);
++  j = net("secure3", OW_SECURITY_AUTO, "password3");
++  OUTCOME(j, wpa3, 1);
++  CHECK(events[0] == BR_SUPPLICANT_JOINED);
++  j = net("drops", OW_SECURITY_AUTO, "12345678");
++  OUTCOME(j, wpa2, 2);
++  CHECK(events[0] == BR_SUPPLICANT_JOINED && events[1] == BR_SUPPLICANT_DISCONNECTED && codes[1] == 4);
++  CHECK(br_supplicant_leave(s) == 0);
++  n = 8;
++  CHECK(br_supplicant_status(s, mac, ids, &n, poll) == 0 && n == 0);         // the empty vector
++  CHECK(br_supplicant_join(s, &raw, wpa3, 28) == -EINVAL);
++  br_supplicant_close(s);
++  usleep(100000);
++  char *log = stop_fake(pid, out);
++  static const char *const v4[] = {
++    "addInterface\nregisterCallback 58\ndisconnect\nlistNetworks 2\nremoveNetwork 0\nremoveNetwork 1\n",
++    "disconnect\naddNetwork 2\nsetSsid home\nsetKeyMgmt 258\nsetProto 2\nsetPairwiseCipher 336\nsetGroupCipher 336\nsetPskPassphrase passphrase\nselect 2\n",
++    "disconnect\nremoveNetwork 2\naddNetwork 3\nsetSsid wrongkey\n",
++    "addNetwork 4\nsetSsid missing\nsetKeyMgmt 4\nsetScanSsid 1\nselect 4\n",
++    "setSsid reject\nsetKeyMgmt 258\nsetProto 2\nsetPairwiseCipher 336\nsetGroupCipher 336\nsetPsk aa..bb\nselect 5\n",
++    "setSsid secure3\nsetKeyMgmt 1024\nsetProto 2\nsetPairwiseCipher 336\nsetGroupCipher 336\nsetRequirePmf 1\nsetSaePassword password3\nsetSaeH2eMode 1\nselect 8\n",
++    "select 9\ndisconnect\nremoveNetwork 9\nlistNetworks 0\n", "removeInterface\n" };
++  in_order(log, v4, sizeof v4 / sizeof *v4);
++  CHECK(!strstr(log, "deprecated") && !strstr(log, "refused"));
++
++  // 2. A look beside the framework, then the session's client on the interface that is there.
++  pid = start_fake(&out, true, 4, 0);
++  s = br_supplicant_open("wlan0", 1000, NULL, NULL);
++  CHECK(s != NULL);
++  n = 8;
++  if (s) { CHECK(br_supplicant_status(s, mac, ids, &n, poll) == 0 && n == 2 && ids[1] == 1); br_supplicant_close(s); }
++  s = br_supplicant_open("wlan0", 1000, on_event, NULL);
++  CHECK(s != NULL);
++  if (s) br_supplicant_close(s);
++  usleep(100000);
++  log = stop_fake(pid, out);
++  static const char want2[] = "listNetworks 2\nregisterCallback 58\ndisconnect\nlistNetworks 2\nremoveNetwork 0\nremoveNetwork 1\ndisconnect\nthe client died\n";
++  CHECK(!strcmp(log, want2));
++  if (strcmp(log, want2)) printf("  the fake's log:\n%s\n", log);
++
++  // 3. Older supplicants: the version is found, the masks have only what it knows, WPA3 is refused where 1.0 has none.
++  static const int older[] = { 3, 2, 1, 0 };
++  static const uint32_t callbacks[] = { 50, 43, 42, 14 };
++  for (unsigned k = 0; k < 4; k++) {
++    pid = start_fake(&out, true, older[k], 0);
++    s = br_supplicant_open("wlan0", 1000, on_event, NULL);
++    CHECK(s != NULL);
++    if (s) {
++      j = net("home", OW_SECURITY_AUTO, "passphrase");
++      OUTCOME(j, wpa2, 1);
++      CHECK(events[0] == BR_SUPPLICANT_JOINED);
++      j = net("reject", OW_SECURITY_AUTO, "12345678");
++      OUTCOME(j, wpa2, 1);
++      CHECK(events[0] == BR_SUPPLICANT_JOIN_FAILED && codes[0] == 17);
++      j = net("secure3", OW_SECURITY_AUTO, "password3");
++      if (older[k] >= 2) { OUTCOME(j, wpa3, 1); CHECK(events[0] == BR_SUPPLICANT_JOINED); }
++      else CHECK(br_supplicant_join(s, &j, wpa3, 28) == -ENOTSUP);
++      br_supplicant_close(s);
++    }
++    usleep(100000);
++    log = stop_fake(pid, out);
++    char reg[40];
++    snprintf(reg, sizeof reg, "registerCallback %u\n", callbacks[k]);
++    const char *const want[] = { reg, "setSsid home\n", older[k] >= 2 ? "setKeyMgmt 258\nsetProto 2\nsetPairwiseCipher 272\nsetGroupCipher 272\n"
++                                                                    : "setKeyMgmt 2\nsetProto 2\nsetPairwiseCipher 16\nsetGroupCipher 16\n", "setPskPassphrase passphrase\nselect 2\n" };
++    in_order(log, want, 4);
++    CHECK(!strstr(log, "deprecated") && !strstr(log, "refused"));
++  }
++
++  // 4. The supplicant dies while joined, and one that starts again is used by the next join.
++  pid = start_fake(&out, true, 4, 0);
++  s = br_supplicant_open("wlan0", 1000, on_event, NULL);
++  CHECK(s != NULL);
++  if (s) {
++    j = net("home", OW_SECURITY_AUTO, "passphrase");
++    OUTCOME(j, wpa2, 1);
++    (void)stop_fake(pid, out);
++    CHECK(wait_events(2) && events[1] == BR_SUPPLICANT_DIED);
++    CHECK(br_supplicant_leave(s) == -ENODEV);
++    CHECK(br_supplicant_join(s, &j, wpa2, 28) != 0);
++    pid = start_fake(&out, false, 4, 1);
++    OUTCOME(j, wpa2, 1);
++    CHECK(events[0] == BR_SUPPLICANT_JOINED);
++    br_supplicant_close(s);
++    (void)stop_fake(pid, out);
++  }
++  printf("hidl supplicant: %d checks, %d failed\n", checks, failures);
++  return failures ? 1 : 0;
++}
+diff --git a/engine/runtime/bridges/wifi/hidl_binder.c b/engine/runtime/bridges/wifi/hidl_binder.c
+new file mode 100644
+index 0000000..56d5dcf
+--- /dev/null
++++ b/engine/runtime/bridges/wifi/hidl_binder.c
+@@ -0,0 +1,289 @@
++// SPDX-License-Identifier: MIT
++// The kernel's binder protocol for a HIDL client (hidl_binder.h). The same loop as aidl_binder.c: what differs is /dev/hwbinder, the
++// scatter-gather commands (a HIDL parcel's strings, vectors and structs are buffer objects the kernel copies) and the reply's status.
++#define _GNU_SOURCE
++#include "hidl_binder.h"
++#include <errno.h>
++#include <stdlib.h>
++#include <string.h>
++
++#ifdef __linux__
++#include <fcntl.h>
++#include <linux/android/binder.h>
++#include <poll.h>
++#include <pthread.h>
++#include <sys/ioctl.h>
++#include <sys/mman.h>
++#include <unistd.h>
++
++#define MAP_SIZE (1024u * 1024u - 2u * 4096u)
++#define CALL_TIMEOUT_MS 5000
++
++struct hw {
++  int fd;
++  void *map;
++  hw_incoming_fn incoming;
++  hw_death_fn death;
++  void *ctx;
++  pthread_t looper;
++  bool looping;
++  int wake[2];
++  pthread_mutex_t call_lock;       // one call at a time
++};
++
++static int bwrite(int fd, const void *data, size_t length)
++{
++  struct binder_write_read bwr = { .write_size = length, .write_buffer = (binder_uintptr_t)(uintptr_t)data };
++  while (bwr.write_consumed < bwr.write_size) {
++    if (ioctl(fd, BINDER_WRITE_READ, &bwr) < 0 && errno != EINTR && errno != EAGAIN) return -errno;
++  }
++  return 0;
++}
++
++static void free_buffer(int fd, binder_uintptr_t buffer)
++{
++  struct { uint32_t cmd; binder_uintptr_t buffer; } __attribute__((packed)) out = { BC_FREE_BUFFER, buffer };
++  (void)bwrite(fd, &out, sizeof out);
++}
++
++static void send_parcel(int fd, uint32_t cmd, uint32_t handle, uint32_t code, uint32_t flags, const hb_parcel *p)
++{
++  struct { uint32_t cmd; struct binder_transaction_data_sg sg; } __attribute__((packed)) out;
++  memset(&out, 0, sizeof out);
++  out.cmd = cmd;
++  out.sg.transaction_data.target.handle = handle;
++  out.sg.transaction_data.code = code;
++  out.sg.transaction_data.flags = flags;
++  out.sg.transaction_data.data_size = p->size;
++  out.sg.transaction_data.offsets_size = p->nobjects * sizeof(binder_size_t);
++  out.sg.transaction_data.data.ptr.buffer = (binder_uintptr_t)(uintptr_t)p->data;
++  out.sg.transaction_data.data.ptr.offsets = (binder_uintptr_t)(uintptr_t)p->offsets;
++  out.sg.buffers_size = p->buffers_size;
++  (void)bwrite(fd, &out, sizeof out);
++}
++
++static void reply_status(int fd, int32_t status)
++{
++  struct { uint32_t cmd; struct binder_transaction_data tr; } __attribute__((packed)) out;
++  memset(&out, 0, sizeof out);
++  out.cmd = BC_REPLY;
++  out.tr.flags = TF_STATUS_CODE;
++  out.tr.data_size = sizeof status;
++  out.tr.data.ptr.buffer = (binder_uintptr_t)(uintptr_t)&status;
++  (void)bwrite(fd, &out, sizeof out);
++}
++
++// A call into one of our objects.
++static void incoming(hw *b, const struct binder_transaction_data *tr)
++{
++  hb_reader r;
++  hb_parcel *reply = malloc(sizeof *reply);          // not on a thread's stack, not static: calls nest
++  if (!reply) { free_buffer(b->fd, tr->data.ptr.buffer); if (!(tr->flags & TF_ONE_WAY)) reply_status(b->fd, -ENOMEM); return; }
++  hb_parcel_init(reply);
++  hb_reader_init(&r, (const void *)(uintptr_t)tr->data.ptr.buffer, tr->data_size, (const void *)(uintptr_t)tr->data.ptr.offsets, tr->offsets_size);
++  int rc = b->incoming ? b->incoming(b->ctx, tr->cookie, tr->code, (tr->flags & TF_ONE_WAY) != 0, &r, reply) : HB_UNKNOWN_TRANSACTION;
++  free_buffer(b->fd, tr->data.ptr.buffer);           // also lets the driver hand over the object's next one-way call
++  if (!(tr->flags & TF_ONE_WAY)) {
++    if (rc || reply->overflow) reply_status(b->fd, rc ? rc : HB_UNKNOWN_TRANSACTION);
++    else send_parcel(b->fd, BC_REPLY_SG, 0, 0, 0, reply);
++  }
++  free(reply);
++}
++
++// Reads what the driver has for this thread. reply != NULL: a call waits; *done becomes 1 when its reply came
++// (copied to *reply, its buffer still to be freed) or -errno when the call failed. 0, or 1 when there was nothing.
++static int bread(hw *b, struct binder_transaction_data *reply, int *done)
++{
++  uint32_t buffer[128];
++  struct binder_write_read bwr = { .read_size = sizeof buffer, .read_buffer = (binder_uintptr_t)(uintptr_t)buffer };
++  if (ioctl(b->fd, BINDER_WRITE_READ, &bwr) < 0) return errno == EAGAIN || errno == EINTR ? 1 : -errno;
++  if (!bwr.read_consumed) return 1;
++  const uint8_t *p = (const uint8_t *)buffer, *end = p + bwr.read_consumed;
++  while (p + 4 <= end) {
++    uint32_t cmd;
++    memcpy(&cmd, p, 4);
++    p += 4;
++    size_t size = _IOC_SIZE(cmd);
++    if (size > (size_t)(end - p)) break;
++    switch (cmd) {
++    case BR_INCREFS: case BR_ACQUIRE: {
++      struct { uint32_t cmd; struct binder_ptr_cookie pc; } __attribute__((packed)) out;
++      out.cmd = cmd == BR_INCREFS ? BC_INCREFS_DONE : BC_ACQUIRE_DONE;
++      memcpy(&out.pc, p, sizeof out.pc);
++      (void)bwrite(b->fd, &out, sizeof out);
++      break;
++    }
++    case BR_TRANSACTION_SEC_CTX: case BR_TRANSACTION: {
++      struct binder_transaction_data tr;
++      memcpy(&tr, p, sizeof tr);
++      incoming(b, &tr);
++      break;
++    }
++    case BR_REPLY: {
++      struct binder_transaction_data tr;
++      memcpy(&tr, p, sizeof tr);
++      if (reply && done && !*done) { *reply = tr; *done = 1; }
++      else free_buffer(b->fd, tr.data.ptr.buffer);
++      break;
++    }
++    case BR_DEAD_REPLY: case BR_FAILED_REPLY: case BR_FROZEN_REPLY:
++      if (done && !*done) *done = cmd == BR_DEAD_REPLY ? -EPIPE : -EIO;
++      break;
++    case BR_DEAD_BINDER: {
++      struct { uint32_t cmd; binder_uintptr_t cookie; } __attribute__((packed)) out = { BC_DEAD_BINDER_DONE, 0 };
++      memcpy(&out.cookie, p, sizeof out.cookie);
++      (void)bwrite(b->fd, &out, sizeof out);
++      if (b->death) b->death(b->ctx, out.cookie);
++      break;
++    }
++    default: break;                       // BR_NOOP, BR_TRANSACTION_COMPLETE, BR_SPAWN_LOOPER, BR_RELEASE, BR_DECREFS, ...
++    }
++    p += size;
++  }
++  return 0;
++}
++
++int hw_call(hw *b, uint32_t handle, uint32_t code, const hb_parcel *p, hw_reply_fn on_reply, void *reply_ctx)
++{
++  if (p->overflow) return -E2BIG;
++  pthread_mutex_lock(&b->call_lock);
++  send_parcel(b->fd, BC_TRANSACTION_SG, handle, code, TF_ACCEPT_FDS, p);
++  struct binder_transaction_data reply;
++  int done = 0, rc = 0;
++  while (!done) {
++    rc = bread(b, &reply, &done);
++    if (rc < 0) break;
++    if (rc == 1 && !done) {
++      struct pollfd wait = { .fd = b->fd, .events = POLLIN };
++      if (poll(&wait, 1, CALL_TIMEOUT_MS) == 0) { rc = -ETIMEDOUT; break; }
++    }
++  }
++  if (rc < 0 || done < 0) { pthread_mutex_unlock(&b->call_lock); return rc < 0 ? rc : done; }
++  rc = 0;
++  if (reply.flags & TF_STATUS_CODE) {
++    int32_t status = -EIO;
++    if (reply.data_size >= 4) memcpy(&status, (const void *)(uintptr_t)reply.data.ptr.buffer, 4);
++    rc = status < 0 ? status : -EIO;
++    if (rc == HB_UNKNOWN_TRANSACTION) rc = -ENOSYS;
++    else if (rc < -4095) rc = -EPROTO;               // android's own status values
++  } else {
++    hb_reader r;
++    hb_reader_init(&r, (const void *)(uintptr_t)reply.data.ptr.buffer, reply.data_size, (const void *)(uintptr_t)reply.data.ptr.offsets, reply.offsets_size);
++    int32_t exception = hb_get_i32(&r);              // hardware::Status: 0 is all of a good one
++    if (r.bad || exception) rc = -EPROTO;
++    else if (on_reply) rc = on_reply(reply_ctx, &r);
++  }
++  free_buffer(b->fd, reply.data.ptr.buffer);
++  pthread_mutex_unlock(&b->call_lock);
++  return rc;
++}
++
++struct found { hw *b; uint32_t *handle; };
++static int take_service(void *ctx, hb_reader *r)
++{
++  struct found *f = ctx;
++  if (!hb_get_handle(r, f->handle)) return -ENOENT;  // a null binder (which is no object of the parcel): not registered (yet)
++  return hw_acquire(f->b, *f->handle);               // ours before the reply's buffer, which holds the reply's, goes back
++}
++
++int hw_find_service(hw *b, const char *name, const char *instance, unsigned wait_ms, uint32_t *handle)
++{
++  int rc = -ENOENT;
++  struct found f = { b, handle };
++  hb_parcel *p = malloc(sizeof *p);
++  if (!p) return -ENOMEM;
++  for (unsigned waited = 0;; waited += 200) {
++    bt_parcel_get_service(p, name, instance);
++    rc = hw_call(b, 0, 1 /* IServiceManager::get */, p, take_service, &f);
++    if (rc != -ENOENT || waited >= wait_ms) break;
++    usleep(200000);
++  }
++  free(p);
++  return rc;
++}
++
++int hw_acquire(hw *b, uint32_t handle)
++{
++  uint32_t out[4] = { BC_INCREFS, handle, BC_ACQUIRE, handle };
++  return bwrite(b->fd, out, sizeof out);
++}
++
++void hw_release(hw *b, uint32_t handle)
++{
++  uint32_t out[4] = { BC_RELEASE, handle, BC_DECREFS, handle };
++  (void)bwrite(b->fd, out, sizeof out);
++}
++
++int hw_watch(hw *b, uint32_t handle, uint64_t cookie)
++{
++  struct { uint32_t cmd, handle; binder_uintptr_t cookie; } __attribute__((packed)) out = { BC_REQUEST_DEATH_NOTIFICATION, handle, cookie };
++  return bwrite(b->fd, &out, sizeof out);
++}
++
++static void *looper(void *arg)
++{
++  hw *b = arg;
++  uint32_t enter = BC_ENTER_LOOPER;
++  (void)bwrite(b->fd, &enter, sizeof enter);
++  struct pollfd fds[2] = { { .fd = b->fd, .events = POLLIN }, { .fd = b->wake[0], .events = POLLIN } };
++  for (;;) {
++    if (poll(fds, 2, -1) < 0 && errno != EINTR) break;
++    if (fds[1].revents & (POLLIN | POLLHUP)) break;
++    if (fds[0].revents & POLLIN) while (bread(b, NULL, NULL) == 0) { }
++  }
++  uint32_t leave = BC_EXIT_LOOPER;
++  (void)bwrite(b->fd, &leave, sizeof leave);
++  return NULL;
++}
++
++hw *hw_open(const char *device, hw_incoming_fn incoming_fn, hw_death_fn death, void *ctx)
++{
++  const char *env = getenv("ONEIOS_HWBINDER");         // the PC test's binderfs; the phone's is /dev/hwbinder
++  if (!device) device = env && *env ? env : "/dev/hwbinder";
++  hw *b = calloc(1, sizeof *b);
++  if (!b) return NULL;
++  struct binder_version version = { 0 };
++  uint32_t threads = 0;
++  b->fd = open(device, O_RDWR | O_CLOEXEC | O_NONBLOCK);
++  if (b->fd < 0) { int e = errno; free(b); errno = e; return NULL; }
++  if (ioctl(b->fd, BINDER_VERSION, &version) < 0 || version.protocol_version != BINDER_CURRENT_PROTOCOL_VERSION ||
++      (b->map = mmap(NULL, MAP_SIZE, PROT_READ, MAP_PRIVATE | MAP_NORESERVE, b->fd, 0)) == MAP_FAILED ||
++      ioctl(b->fd, BINDER_SET_MAX_THREADS, &threads) < 0 || pipe2(b->wake, O_CLOEXEC)) {
++    int e = errno ? errno : EPROTO;
++    close(b->fd);
++    free(b);
++    errno = e;
++    return NULL;
++  }
++  b->incoming = incoming_fn;
++  b->death = death;
++  b->ctx = ctx;
++  pthread_mutex_init(&b->call_lock, NULL);
++  b->looping = pthread_create(&b->looper, NULL, looper, b) == 0;
++  return b;
++}
++
++void hw_close(hw *b)
++{
++  if (!b) return;
++  if (b->looping) {
++    (void)!write(b->wake[1], "", 1);
++    pthread_join(b->looper, NULL);
++  }
++  munmap(b->map, MAP_SIZE);
++  close(b->fd);                                       // the driver drops our objects and references
++  close(b->wake[0]);
++  close(b->wake[1]);
++  pthread_mutex_destroy(&b->call_lock);
++  free(b);
++}
++#else
++hw  *hw_open(const char *device, hw_incoming_fn incoming, hw_death_fn death, void *ctx) { (void)device; (void)incoming; (void)death; (void)ctx; errno = ENOSYS; return NULL; }
++int  hw_call(hw *b, uint32_t handle, uint32_t code, const hb_parcel *p, hw_reply_fn on_reply, void *reply_ctx)
++{ (void)b; (void)handle; (void)code; (void)p; (void)on_reply; (void)reply_ctx; return -ENOSYS; }
++int  hw_find_service(hw *b, const char *name, const char *instance, unsigned wait_ms, uint32_t *handle) { (void)b; (void)name; (void)instance; (void)wait_ms; (void)handle; return -ENOSYS; }
++int  hw_acquire(hw *b, uint32_t handle) { (void)b; (void)handle; return -ENOSYS; }
++void hw_release(hw *b, uint32_t handle) { (void)b; (void)handle; }
++int  hw_watch(hw *b, uint32_t handle, uint64_t cookie) { (void)b; (void)handle; (void)cookie; return -ENOSYS; }
++void hw_close(hw *b) { (void)b; }
++#endif
+diff --git a/engine/runtime/bridges/wifi/hidl_binder.h b/engine/runtime/bridges/wifi/hidl_binder.h
+new file mode 100644
+index 0000000..af44a3e
+--- /dev/null
++++ b/engine/runtime/bridges/wifi/hidl_binder.h
+@@ -0,0 +1,31 @@
++// SPDX-License-Identifier: MIT
++// A HIDL binder client on /dev/hwbinder with no Android library: the counterpart of aidl.h for a phone whose vendor half still
++// speaks HIDL. The parcels are bt/hidl_parcel.h's; this is the connection: calls, one looper thread for the calls into our
++// objects, references, death notifications. hw_* has the shape of ab_* on purpose.
++#ifndef ONEIOS_BRIDGES_HIDL_BINDER_H
++#define ONEIOS_BRIDGES_HIDL_BINDER_H
++
++#include "../bt/hidl_parcel.h"
++
++#define HW_BAD_TYPE (-2147483647)        // android::BAD_TYPE: a wrong interface token
++
++typedef struct hw hw;
++// A call into one of our objects (its id is the cookie it was sent with). 0 with *reply made, or the status to answer with.
++typedef int (*hw_incoming_fn)(void *ctx, uint64_t object, uint32_t code, bool one_way, hb_reader *r, hb_parcel *reply);
++typedef void (*hw_death_fn)(void *ctx, uint64_t cookie);
++typedef int (*hw_reply_fn)(void *ctx, hb_reader *r);           // the reply after its status; 0 or -errno
++
++// Opens the device (NULL: ONEIOS_HWBINDER, else /dev/hwbinder) and starts the looper thread. NULL with errno.
++hw  *hw_open(const char *device, hw_incoming_fn incoming, hw_death_fn death, void *ctx);
++// 0; -ENOSYS: the object has no such call (an older version of the interface); -ETIMEDOUT: no reply in 5 s; -EPIPE: its process
++// died; another -errno. on_reply sees the reply before its buffer goes back: it acquires the handles it keeps there.
++int  hw_call(hw *b, uint32_t handle, uint32_t code, const hb_parcel *p, hw_reply_fn on_reply, void *reply_ctx);
++// IServiceManager::get(name, instance), tried again every 200 ms for up to wait_ms: hwservicemanager starts a lazy service at the
++// first lookup and answers null meanwhile. *handle is acquired. -ENOENT: not there.
++int  hw_find_service(hw *b, const char *name, const char *instance, unsigned wait_ms, uint32_t *handle);
++int  hw_acquire(hw *b, uint32_t handle);
++void hw_release(hw *b, uint32_t handle);
++int  hw_watch(hw *b, uint32_t handle, uint64_t cookie);
++void hw_close(hw *b);
++
++#endif
+diff --git a/engine/runtime/bridges/wifi/supplicant.c b/engine/runtime/bridges/wifi/supplicant.c
+index 692ae58..c50ad10 100755
+--- a/engine/runtime/bridges/wifi/supplicant.c
++++ b/engine/runtime/bridges/wifi/supplicant.c
+@@ -9,6 +9,7 @@
+ // link drops, the network is removed, so the supplicant does not come back on its own.
+ #define _GNU_SOURCE
+ #include "supplicant.h"
++#include "supplicant_hidl.h"
+ #include "bridges/bridges.h"
+ #include "bridges/port.h"
+ #include <errno.h>
+@@ -177,6 +178,7 @@ void sup_decode_callback(uint32_t code, ab_reader *r, sup_event *e)
+ #define DEATH_COOKIE 0x4f575350ull
+ 
+ struct br_supplicant {
++  sup_hidl *h;                               // the HIDL supplicant (the port's wifi.supplicant="hidl"); NULL: AIDL, by what follows
+   ab *b;
+   char ifname[16];
+   char service_name[96];                     // SUP_SERVICE_PREFIX and the instance
+@@ -352,6 +354,14 @@ static void remove_networks(br_supplicant *s)
+ static int connect_service(br_supplicant *s, unsigned wait_ms)
+ {
+   ab_parcel p;
++  if (s->h) {
++    int rc = sup_hidl_connect(s->h, wait_ms);
++    if (rc || !s->fn) return rc;
++    pthread_mutex_lock(&s->lock);
++    s->dead = false;
++    pthread_mutex_unlock(&s->lock);
++    return 0;
++  }
+   struct taken t = { .s = s };
+   int32_t specific = 0;
+   int rc = -ENOENT;
+@@ -400,6 +410,7 @@ static int connect_service(br_supplicant *s, unsigned wait_ms)
+ 
+ static void drop_handles(br_supplicant *s)
+ {
++  if (s->h) { sup_hidl_drop(s->h); return; }
+   if (s->have_network) ab_release(s->b, s->network);
+   if (s->have_iface) ab_release(s->b, s->iface);
+   if (s->have_service) ab_release(s->b, s->service);
+@@ -411,19 +422,25 @@ const char *br_wifi_ifname(const char *given)
+   return given && *given ? given : br_port_text_or("wifi.interface", BR_SHAPE_IFNAME, "wlan0");
+ }
+ 
+-// The join backend and the service's instance are the port's (wifi.supplicant, wifi.supplicant_instance); this engine has the AIDL one.
++// The join backend and the service's instance are the port's (wifi.supplicant, wifi.supplicant_instance).
++static bool port_wants_hidl(void) { return !strcmp(br_port_text_or("wifi.supplicant", BR_SHAPE_SNAKE32, "aidl"), "hidl"); }
++
+ int br_supplicant_service_name(char *out, size_t size)
+ {
+   const char *backend = br_port_text_or("wifi.supplicant", BR_SHAPE_SNAKE32, "aidl");
+   const char *instance = br_port_text_or("wifi.supplicant_instance", BR_SHAPE_SNAKE31, "default");
+-  if (strcmp(backend, "aidl") || !*instance) {
+-    br_log(0, "wifi: supplicant: the port names %s: this engine joins through the AIDL supplicant only", *instance ? backend : "no instance");
++  const bool hidl = !strcmp(backend, "hidl");
++  if ((strcmp(backend, "aidl") && !hidl) || !*instance) {
++    br_log(0, "wifi: supplicant: the port names %s: this engine joins through the AIDL or the HIDL supplicant only", *instance ? backend : "no instance");
+     return -ENOTSUP;
+   }
+-  snprintf(out, size, "%s%s", SUP_SERVICE_PREFIX, instance);
++  snprintf(out, size, "%s%s", hidl ? HSUP_SUPPLICANT_1_0 "/" : SUP_SERVICE_PREFIX, instance);
+   return 0;
+ }
+ 
++static void hidl_event(void *ctx, const sup_event *e) { callback(ctx, e); }
++static void hidl_died(void *ctx) { sup_death(ctx, DEATH_COOKIE); }
++
+ br_supplicant *br_supplicant_open(const char *ifname, unsigned wait_ms, br_supplicant_event_fn fn, void *ctx)
+ {
+   char service[96];
+@@ -436,14 +453,17 @@ br_supplicant *br_supplicant_open(const char *ifname, unsigned wait_ms, br_suppl
+   s->ctx = ctx;
+   s->dead = true;
+   pthread_mutex_init(&s->lock, NULL);
+-  s->b = ab_open(NULL, sup_incoming, sup_death, s);
+-  if (!s->b) {
+-    br_log(0, "wifi: supplicant: the binder device: %s", strerror(errno));
++  if (port_wants_hidl()) s->h = sup_hidl_open(s->ifname, strrchr(service, '/') + 1, !fn, hidl_event, hidl_died, s);
++  else {
++    s->b = ab_open(NULL, sup_incoming, sup_death, s);
++    if (!s->b) br_log(0, "wifi: supplicant: the binder device: %s", strerror(errno));
++  }
++  if (!s->b && !s->h) {
+     pthread_mutex_destroy(&s->lock);
+     free(s);
+     return NULL;
+   }
+-  if (connect_service(s, wait_ms)) { drop_handles(s); ab_close(s->b); pthread_mutex_destroy(&s->lock); free(s); return NULL; }
++  if (connect_service(s, wait_ms)) { if (s->h) sup_hidl_close(s->h, true); else { drop_handles(s); ab_close(s->b); } pthread_mutex_destroy(&s->lock); free(s); return NULL; }
+   return s;
+ }
+ 
+@@ -458,6 +478,7 @@ static bool is_dead(br_supplicant *s)
+ static void forget_network(br_supplicant *s)
+ {
+   ab_parcel p;
++  if (s->h) { sup_hidl_forget(s->h); return; }
+   if (!s->have_network) return;
+   sup_parcel_i32(&p, SUP_STA_IFACE, s->network_id);
+   (void)call(s, s->iface, STA_REMOVE_NETWORK, &p, NULL);
+@@ -472,34 +493,22 @@ int br_supplicant_leave(br_supplicant *s)
+   s->joining = s->joined = false;
+   bool dead = s->dead;
+   pthread_mutex_unlock(&s->lock);
+-  if (dead || !s->have_iface) return -ENODEV;
++  if (dead || (!s->h && !s->have_iface)) return -ENODEV;
++  if (s->h) { int left = sup_hidl_disconnect(s->h); sup_hidl_forget(s->h); return left; }
+   sup_parcel_empty(&p, SUP_STA_IFACE);
+   int rc = call(s, s->iface, STA_DISCONNECT, &p, NULL);
+   forget_network(s);
+   return rc;
+ }
+ 
+-int br_supplicant_join(br_supplicant *s, const struct ow_join *join, const uint8_t *ies, size_t ie_length)
++// The network of a join in the AIDL supplicant, with what it needs; not selected yet.
++static int add_network(br_supplicant *s, const struct ow_join *join, const br_wifi_plan *plan)
+ {
+   ab_parcel p;
+-  br_wifi_security seen;
+-  br_wifi_plan plan;
+-  int rc;
+-  if (is_dead(s)) {                                    // it died: init starts it again on this lookup
+-    drop_handles(s);
+-    s->added_iface = false;
+-    if ((rc = connect_service(s, 5000))) return rc;
+-  }
+-  if (ies) br_wifi_security_parse(ies, ie_length, &seen);
+-  if ((rc = br_wifi_plan_join(join, ies ? &seen : NULL, &plan))) {
+-    br_log(0, "wifi: join: the network is WPA3 only and iOS gave a WPA2 key, not the password: not joined");
+-    return rc;
+-  }
+-  (void)br_supplicant_leave(s);                        // one network at a time
+   struct taken t = { .s = s };
+   int32_t specific = 0;
+   sup_parcel_empty(&p, SUP_STA_IFACE);
+-  rc = ab_call(s->b, s->iface, STA_ADD_NETWORK, &p, &specific, take_handle, &t);
++  int rc = ab_call(s->b, s->iface, STA_ADD_NETWORK, &p, &specific, take_handle, &t);
+   if (rc) { br_log(0, "wifi: supplicant: addNetwork: %s", why(rc, specific)); return rc; }
+   s->network = t.handle;
+   s->have_network = true;
+@@ -508,31 +517,53 @@ int br_supplicant_join(br_supplicant *s, const struct ow_join *join, const uint8
+   const uint32_t n = s->network;
+ #define STEP(code, what) do { if (!rc) rc = call(s, n, code, &p, what); } while (0)
+   if (!rc) { sup_parcel_bytes(&p, SUP_STA_NETWORK, join->ssid, join->ssid_length); STEP(NET_SET_SSID, "setSsid"); }
+-  if (!rc) { sup_parcel_i32(&p, SUP_STA_NETWORK, (int32_t)plan.key_mgmt); STEP(NET_SET_KEY_MGMT, "setKeyMgmt"); }
+-  if (!rc && plan.proto) { sup_parcel_i32(&p, SUP_STA_NETWORK, (int32_t)plan.proto); STEP(NET_SET_PROTO, "setProto"); }
+-  if (!rc && plan.pairwise) { sup_parcel_i32(&p, SUP_STA_NETWORK, (int32_t)plan.pairwise); STEP(NET_SET_PAIRWISE_CIPHER, "setPairwiseCipher"); }
+-  if (!rc && plan.group) { sup_parcel_i32(&p, SUP_STA_NETWORK, (int32_t)plan.group); STEP(NET_SET_GROUP_CIPHER, "setGroupCipher"); }
+-  if (!rc && plan.set_pmf) { sup_parcel_i32(&p, SUP_STA_NETWORK, plan.require_pmf); STEP(NET_SET_REQUIRE_PMF, "setRequirePmf"); }
+-  if (!rc && plan.scan_ssid) { sup_parcel_i32(&p, SUP_STA_NETWORK, 1); STEP(NET_SET_SCAN_SSID, "setScanSsid"); }
+-  if (!rc && (plan.psk_passphrase || plan.sae_password)) {
++  if (!rc) { sup_parcel_i32(&p, SUP_STA_NETWORK, (int32_t)plan->key_mgmt); STEP(NET_SET_KEY_MGMT, "setKeyMgmt"); }
++  if (!rc && plan->proto) { sup_parcel_i32(&p, SUP_STA_NETWORK, (int32_t)plan->proto); STEP(NET_SET_PROTO, "setProto"); }
++  if (!rc && plan->pairwise) { sup_parcel_i32(&p, SUP_STA_NETWORK, (int32_t)plan->pairwise); STEP(NET_SET_PAIRWISE_CIPHER, "setPairwiseCipher"); }
++  if (!rc && plan->group) { sup_parcel_i32(&p, SUP_STA_NETWORK, (int32_t)plan->group); STEP(NET_SET_GROUP_CIPHER, "setGroupCipher"); }
++  if (!rc && plan->set_pmf) { sup_parcel_i32(&p, SUP_STA_NETWORK, plan->require_pmf); STEP(NET_SET_REQUIRE_PMF, "setRequirePmf"); }
++  if (!rc && plan->scan_ssid) { sup_parcel_i32(&p, SUP_STA_NETWORK, 1); STEP(NET_SET_SCAN_SSID, "setScanSsid"); }
++  if (!rc && (plan->psk_passphrase || plan->sae_password)) {
+     char text[64];
+     memcpy(text, join->key, join->key_length);
+     text[join->key_length] = 0;
+     sup_parcel_string(&p, SUP_STA_NETWORK, text);
+     memset(text, 0, sizeof text);
+-    STEP(plan.sae_password ? NET_SET_SAE_PASSWORD : NET_SET_PSK_PASSPHRASE, plan.sae_password ? "setSaePassword" : "setPskPassphrase");
++    STEP(plan->sae_password ? NET_SET_SAE_PASSWORD : NET_SET_PSK_PASSPHRASE, plan->sae_password ? "setSaePassword" : "setPskPassphrase");
+     ab_wipe(&p);
+   }
+-  if (!rc && plan.sae_password) {                      // hash-to-element where the access point asks for it; an older supplicant has no such call
++  if (!rc && plan->sae_password) {                      // hash-to-element where the access point asks for it; an older supplicant has no such call
+     sup_parcel_i32(&p, SUP_STA_NETWORK, 1 /* H2E_OPTIONAL */);
+     (void)call(s, n, NET_SET_SAE_H2E_MODE, &p, NULL);
+   }
+-  if (!rc && plan.psk_raw) {
++  if (!rc && plan->psk_raw) {
+     sup_parcel_bytes(&p, SUP_STA_NETWORK, join->key, 32);
+     STEP(NET_SET_PSK, "setPsk");
+     ab_wipe(&p);
+   }
+ #undef STEP
++  return rc;
++}
++
++int br_supplicant_join(br_supplicant *s, const struct ow_join *join, const uint8_t *ies, size_t ie_length)
++{
++  ab_parcel p;
++  br_wifi_security seen;
++  br_wifi_plan plan;
++  int rc;
++  if (is_dead(s)) {                                    // it died: init starts it again on this lookup
++    drop_handles(s);
++    s->added_iface = false;
++    if ((rc = connect_service(s, 5000))) return rc;
++  }
++  if (ies) br_wifi_security_parse(ies, ie_length, &seen);
++  if ((rc = br_wifi_plan_join(join, ies ? &seen : NULL, &plan))) {
++    br_log(0, "wifi: join: the network is WPA3 only and iOS gave a WPA2 key, not the password: not joined");
++    return rc;
++  }
++  (void)br_supplicant_leave(s);                        // one network at a time
++  rc = s->h ? sup_hidl_add(s->h, join, &plan, &s->network_id) : add_network(s, join, &plan);
++  if (rc && !s->h && !s->have_network) return rc;
+   if (!rc) {
+     pthread_mutex_lock(&s->lock);
+     s->joining = true;
+@@ -542,7 +573,7 @@ int br_supplicant_join(br_supplicant *s, const struct ow_join *join, const uint8
+     s->not_found = 0;
+     pthread_mutex_unlock(&s->lock);
+     sup_parcel_empty(&p, SUP_STA_NETWORK);
+-    rc = call(s, n, NET_SELECT, &p, "select");
++    rc = s->h ? sup_hidl_select(s->h) : call(s, s->network, NET_SELECT, &p, "select");
+   }
+   if (rc) {
+     pthread_mutex_lock(&s->lock);
+@@ -568,6 +599,7 @@ int br_supplicant_status(br_supplicant *s, uint8_t mac[6], int32_t *networks, un
+   ab_parcel p;
+   int32_t specific;
+   struct numbers n = { networks, *nnetworks, 0 };
++  if (s->h) { memset(poll, 0, 5 * sizeof *poll); return sup_hidl_status(s->h, mac, networks, nnetworks); }     // HIDL has no signal poll
+   sup_parcel_empty(&p, SUP_STA_IFACE);
+   int rc = ab_call(s->b, s->iface, STA_GET_MAC_ADDRESS, &p, &specific, take_mac, mac);
+   if (rc) { br_log(0, "wifi: supplicant: getMacAddress: %s", why(rc, specific)); return rc; }
+@@ -586,7 +618,7 @@ void br_supplicant_close(br_supplicant *s)
+   if (!s) return;
+   if (s->fn && !is_dead(s)) {
+     (void)br_supplicant_leave(s);
+-    if (s->added_iface) {                              // IfaceInfo: type (STA 0), name
++    if (!s->h && s->added_iface) {                     // IfaceInfo: type (STA 0), name
+       ab_parcel p;
+       sup_parcel_empty(&p, SUP_ISUPPLICANT);
+       ab_put_i32(&p, 1);
+@@ -599,9 +631,10 @@ void br_supplicant_close(br_supplicant *s)
+       (void)call(s, s->service, SUP_REMOVE_INTERFACE, &p, "removeInterface");
+     }
+   }
++  const bool remove_added = s->fn && !is_dead(s);
+   s->fn = NULL;
+-  drop_handles(s);
+-  ab_close(s->b);
++  if (s->h) sup_hidl_close(s->h, remove_added);
++  else { drop_handles(s); ab_close(s->b); }
+   pthread_mutex_destroy(&s->lock);
+   free(s);
+ }
+diff --git a/engine/runtime/bridges/wifi/supplicant.h b/engine/runtime/bridges/wifi/supplicant.h
+index c93df26..4c8aac3 100755
+--- a/engine/runtime/bridges/wifi/supplicant.h
++++ b/engine/runtime/bridges/wifi/supplicant.h
+@@ -91,8 +91,9 @@ typedef struct br_supplicant br_supplicant;
+ br_supplicant *br_supplicant_open(const char *ifname, unsigned wait_ms, br_supplicant_event_fn fn, void *ctx);
+ // The interface to use: `given` when it is a name, else the port's wifi.interface, else "wlan0".
+ const char *br_wifi_ifname(const char *given);
+-// "android.hardware.wifi.supplicant.ISupplicant/<instance>": the port's wifi.supplicant_instance, else "default". -ENOTSUP when the
+-// port names a join backend that is not the AIDL supplicant, or no instance (said in the log).
++// "android.hardware.wifi.supplicant.ISupplicant/<instance>": the port's wifi.supplicant_instance, else "default"; with the port's
++// wifi.supplicant="hidl" "android.hardware.wifi.supplicant@1.0::ISupplicant/<instance>". -ENOTSUP when the port names another join
++// backend, or no instance (said in the log).
+ int br_supplicant_service_name(char *out, size_t size);
+ // One network: removes the last one, adds this, selects it. The result comes as an event. 0 or -errno.
+ int  br_supplicant_join(br_supplicant *s, const struct ow_join *join, const uint8_t *ies, size_t ie_length);
+diff --git a/engine/runtime/bridges/wifi/supplicant_hidl.c b/engine/runtime/bridges/wifi/supplicant_hidl.c
+new file mode 100644
+index 0000000..11e3a8b
+--- /dev/null
++++ b/engine/runtime/bridges/wifi/supplicant_hidl.c
+@@ -0,0 +1,417 @@
++// SPDX-License-Identifier: MIT
++// The vendor's wpa_supplicant over HIDL (supplicant_hidl.h). Written from the .hal files, from what hidl-gen makes of them
++// (system/tools/hidl generateCpp.cpp), from libhwbinder's Parcel.cpp and from wpa_supplicant's own hidl/1.4 service.
++#define _GNU_SOURCE
++#include "supplicant_hidl.h"
++#include "bridges/bridges.h"
++#include <errno.h>
++#include <pthread.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++#define CALLBACK_OBJECT 0x4f574348ull        // "OWCH"
++#define DEATH_COOKIE 0x4f575348ull
++
++// ---- pure ---------------------------------------------------------------------------------------
++hsup_setter hsup_setter_for(int what, int minor)
++{
++  enum { KM_1_0 = KM_WPA_PSK | KM_NONE, KM_1_2 = KM_1_0 | KM_WPA_PSK_SHA256 | KM_SAE | KM_OWE, PROTO = PROTO_WPA | PROTO_RSN,
++         C_1_0 = PC_TKIP | PC_CCMP, C_1_2 = C_1_0 | PC_GCMP_256, C_1_4 = C_1_2 | PC_GCMP_128 };       // group ciphers have the same bits
++  static const char *const n0 = HSUP_STA_NETWORK("1.0"), *const n2 = HSUP_STA_NETWORK("1.2"), *const n3 = HSUP_STA_NETWORK("1.3"),
++                    *const n4 = HSUP_STA_NETWORK("1.4");
++  switch (what) {
++  case HSUP_KEY_MGMT:
++    if (minor >= 3) return (hsup_setter){ HN_SET_KEY_MGMT_1_3, n3, KM_1_2 };
++    if (minor == 2) return (hsup_setter){ HN_SET_KEY_MGMT_1_2, n2, KM_1_2 };
++    return (hsup_setter){ HN_SET_KEY_MGMT, n0, KM_1_0 };
++  case HSUP_PROTO:
++    if (minor >= 3) return (hsup_setter){ HN_SET_PROTO_1_3, n3, PROTO };
++    return (hsup_setter){ HN_SET_PROTO, n0, PROTO };
++  case HSUP_PAIRWISE:
++    if (minor >= 4) return (hsup_setter){ HN_SET_PAIRWISE_CIPHER_1_4, n4, C_1_4 };
++    if (minor == 3) return (hsup_setter){ HN_SET_PAIRWISE_CIPHER_1_3, n3, C_1_2 };
++    if (minor == 2) return (hsup_setter){ HN_SET_PAIRWISE_CIPHER_1_2, n2, C_1_2 };
++    return (hsup_setter){ HN_SET_PAIRWISE_CIPHER, n0, C_1_0 };
++  default:
++    if (minor >= 4) return (hsup_setter){ HN_SET_GROUP_CIPHER_1_4, n4, C_1_4 };
++    if (minor == 3) return (hsup_setter){ HN_SET_GROUP_CIPHER_1_3, n3, C_1_2 };
++    if (minor == 2) return (hsup_setter){ HN_SET_GROUP_CIPHER_1_2, n2, C_1_2 };
++    return (hsup_setter){ HN_SET_GROUP_CIPHER, n0, C_1_0 };
++  }
++}
++
++const char *hsup_callback_token(uint32_t code)
++{
++  if (code < 1 || code > HC_LAST) return NULL;
++  return code <= 17 ? HSUP_CALLBACK("1.0") : code <= 18 ? HSUP_CALLBACK("1.1") : code <= 22 ? HSUP_CALLBACK("1.2") : code <= 29 ? HSUP_CALLBACK("1.3")
++                                                                                                                 : HSUP_CALLBACK("1.4");
++}
++
++// The start of 1.4's AssociationRejectionData: Ssid ssid; Bssid bssid; StatusCode statusCode; bool timedOut; then the MBO and OCE parts.
++struct rejection_1_4 { struct hb_hidl_ref ssid; uint8_t bssid[6]; uint32_t status; uint8_t timed_out, mbo_present, mbo_reason, oce_present; uint32_t oce_delta, oce_delay; };
++_Static_assert(sizeof(struct rejection_1_4) == 40, "AssociationRejectionData");
++_Static_assert(sizeof(hsup_iface_info) == 24, "IfaceInfo");
++
++void hsup_decode_callback(uint32_t code, hb_reader *r, sup_event *e)
++{
++  const void *data;
++  int kind = 0;
++  memset(e, 0, sizeof *e);
++  switch (code) {
++  case HC_STATE_CHANGED: case HC_STATE_CHANGED_1_3:      // newState, bssid, id, ssid [, filsHlpSent]
++    e->state = hb_get_i32(r);
++    if (hb_get_buffer(r, 6, &data)) memcpy(e->bssid, data, 6);
++    e->id = hb_get_i32(r);
++    kind = CB_STATE_CHANGED;
++    break;
++  case HC_DISCONNECTED:                                  // bssid, locallyGenerated, reasonCode
++    if (hb_get_buffer(r, 6, &data)) memcpy(e->bssid, data, 6);
++    e->local = hb_get_bool(r);
++    e->code = (uint32_t)hb_get_i32(r);
++    kind = CB_DISCONNECTED;
++    break;
++  case HC_ASSOCIATION_REJECTED:                          // bssid, statusCode, timedOut
++    if (hb_get_buffer(r, 6, &data)) memcpy(e->bssid, data, 6);
++    e->code = (uint32_t)hb_get_i32(r);
++    e->timed_out = hb_get_bool(r);
++    kind = CB_ASSOCIATION_REJECTED;
++    break;
++  case HC_ASSOCIATION_REJECTED_1_4: {
++    struct rejection_1_4 j;
++    if (!hb_get_buffer(r, sizeof j, &data)) return;
++    memcpy(&j, data, sizeof j);
++    memcpy(e->bssid, j.bssid, 6);
++    e->code = j.status;
++    e->timed_out = j.timed_out != 0;
++    kind = CB_ASSOCIATION_REJECTED;
++    break;
++  }
++  case HC_AUTHENTICATION_TIMEOUT:                        // bssid
++    if (hb_get_buffer(r, 6, &data)) memcpy(e->bssid, data, 6);
++    kind = CB_AUTHENTICATION_TIMEOUT;
++    break;
++  case HC_NETWORK_NOT_FOUND: kind = CB_NETWORK_NOT_FOUND; break;       // ssid
++  default: return;
++  }
++  if (!r->bad) e->kind = kind;
++}
++
++int hsup_get_status(hb_reader *r, int32_t *specific)
++{
++  struct { int32_t code; uint32_t pad; struct hb_hidl_ref message; } status;
++  struct hb_buffer_object child;
++  const void *data;
++  *specific = 0;
++  if (!hb_get_buffer(r, sizeof status, &data)) return -EPROTO;
++  memcpy(&status, data, sizeof status);
++  // The message's characters: a child buffer, never null (an empty hidl_string points at "").
++  uint64_t offset = 0;
++  if (r->next_object >= r->nobjects) return -EPROTO;
++  memcpy(&offset, &r->offsets[r->next_object], 8);
++  if (offset != r->position || r->size < sizeof child || r->position > r->size - sizeof child) return -EPROTO;
++  memcpy(&child, r->data + r->position, sizeof child);
++  if (child.type != HB_TYPE_PTR || !(child.flags & HB_BUFFER_HAS_PARENT)) return -EPROTO;
++  r->next_object++;
++  r->position += sizeof child;
++  *specific = status.code;
++  return status.code ? -EREMOTEIO : 0;
++}
++
++void hsup_put_iface_info(hb_parcel *p, hsup_iface_info *info, const char *ifname)
++{
++  memset(info, 0, sizeof *info);                         // type 0: STA
++  info->name.pointer = (uint64_t)(uintptr_t)ifname;
++  info->name.size = (uint32_t)strlen(ifname);
++  unsigned parent = hb_put_buffer(p, info, sizeof *info);
++  hb_put_embedded(p, ifname, info->name.size + 1u, parent, offsetof(hsup_iface_info, name));
++}
++
++// ---- the client ---------------------------------------------------------------------------------
++struct sup_hidl {
++  hw *b;
++  char ifname[16], instance[32];
++  bool look;
++  sup_hidl_event_fn event;
++  sup_hidl_died_fn died;
++  void *ctx;
++  uint32_t service, iface, network;
++  bool have_service, have_iface, have_network, added_iface;
++  int minor;                                 // the supplicant's version, 1.minor: found when the callback is registered
++  int32_t network_id;
++  hb_parcel p;                               // calls come from one thread at a time (wlan.c's control thread)
++};
++
++static const char *why(int rc, int32_t specific)
++{
++  static _Thread_local char text[64];
++  static const char *const codes[] = { "success", "unknown failure", "invalid arguments", "invalid interface", "unknown interface",
++                                       "the interface exists", "the interface is disabled", "not disconnected", "invalid network",
++                                       "unknown network" };
++  if (rc == -EREMOTEIO && specific >= 0 && specific < 10) snprintf(text, sizeof text, "the supplicant says: %s", codes[specific]);
++  else if (rc == -EREMOTEIO) snprintf(text, sizeof text, "the supplicant's status %d", specific);
++  else if (rc == -ETIMEDOUT) snprintf(text, sizeof text, "no answer in 5 s");
++  else if (rc == -EPIPE) snprintf(text, sizeof text, "the supplicant's process died");
++  else snprintf(text, sizeof text, "%s", strerror(rc < 0 ? -rc : rc));
++  return text;
++}
++
++// A reply: SupplicantStatus, then what the call gives.
++struct answer { sup_hidl *h; int32_t specific; int (*take)(struct answer *, hb_reader *); void *out; unsigned max, count; };
++static int take_answer(void *ctx, hb_reader *r)
++{
++  struct answer *a = ctx;
++  int rc = hsup_get_status(r, &a->specific);
++  return rc || !a->take ? rc : a->take(a, r);
++}
++static int take_handle(struct answer *a, hb_reader *r)
++{
++  if (!hb_get_handle(r, a->out)) return -ENOENT;
++  return hw_acquire(a->h->b, *(uint32_t *)a->out);
++}
++static int take_id(struct answer *a, hb_reader *r) { *(int32_t *)a->out = hb_get_i32(r); return r->bad ? -EPROTO : 0; }
++static int take_mac(struct answer *a, hb_reader *r)
++{
++  const void *mac;
++  if (!hb_get_buffer(r, 6, &mac)) return -EPROTO;
++  memcpy(a->out, mac, 6);
++  return 0;
++}
++static int take_ids(struct answer *a, hb_reader *r)
++{
++  const void *ids;
++  size_t n;
++  if (!hb_get_vec(r, 4, &ids, &n)) return -EPROTO;
++  a->count = n < a->max ? (unsigned)n : a->max;
++  if (a->count) memcpy(a->out, ids, 4u * a->count);
++  return 0;
++}
++
++static hb_parcel *begin(sup_hidl *h, const char *token) { hb_parcel_init(&h->p); hb_put_token(&h->p, token); return &h->p; }
++
++static int call(sup_hidl *h, uint32_t handle, uint32_t code, struct answer *a, const char *what)
++{
++  struct answer none = { 0 };
++  if (!a) a = &none;
++  a->h = h;
++  int rc = hw_call(h->b, handle, code, &h->p, take_answer, a);
++  if (rc && what) br_log(0, "wifi: supplicant: %s: %s", what, why(rc, a->specific));
++  return rc;
++}
++
++static int incoming(void *ctx, uint64_t object, uint32_t code, bool one_way, hb_reader *r, hb_parcel *reply)
++{
++  static const char *const chain[] = { HSUP_CALLBACK("1.4"), HSUP_CALLBACK("1.3"), HSUP_CALLBACK("1.2"), HSUP_CALLBACK("1.1"), HSUP_CALLBACK("1.0"), HIDL_BASE };
++  sup_hidl *h = ctx;
++  (void)one_way;
++  if (object != CALLBACK_OBJECT) return HB_UNKNOWN_TRANSACTION;
++  const char *token = hb_get_token(r), *want = hsup_callback_token(code);
++  if (!token) return HW_BAD_TYPE;
++  hb_put_i32(reply, 0);                                  // Status::ok()
++  if (!want) return hb_base_transact(code, chain, sizeof chain / sizeof *chain, reply) ? 0 : HB_UNKNOWN_TRANSACTION;
++  if (strcmp(token, want)) return HW_BAD_TYPE;
++  sup_event e;
++  hsup_decode_callback(code, r, &e);
++  if (r->bad) br_log(0, "wifi: supplicant: callback %u: a parcel that was not understood", code);
++  if (e.kind && h->event) h->event(h->ctx, &e);
++  return 0;
++}
++
++static void death(void *ctx, uint64_t cookie)
++{
++  sup_hidl *h = ctx;
++  if (cookie == DEATH_COOKIE && h->died) h->died(h->ctx);
++}
++
++sup_hidl *sup_hidl_open(const char *ifname, const char *instance, bool look, sup_hidl_event_fn event, sup_hidl_died_fn died, void *ctx)
++{
++  sup_hidl *h = calloc(1, sizeof *h);
++  if (!h) return NULL;
++  snprintf(h->ifname, sizeof h->ifname, "%s", ifname);
++  snprintf(h->instance, sizeof h->instance, "%s", instance);
++  h->look = look;
++  h->event = event;
++  h->died = died;
++  h->ctx = ctx;
++  h->b = hw_open(NULL, incoming, death, h);
++  if (!h->b) { br_log(0, "wifi: supplicant: the hwbinder device: %s", strerror(errno)); free(h); return NULL; }
++  return h;
++}
++
++static void remove_networks(sup_hidl *h)
++{
++  int32_t ids[32];
++  struct answer a = { .take = take_ids, .out = ids, .max = 32 };
++  begin(h, HSUP_IFACE_1_0);
++  if (call(h, h->iface, HI_LIST_NETWORKS, &a, "listNetworks")) return;
++  for (unsigned i = 0; i < a.count; i++) {
++    hb_put_i32(begin(h, HSUP_IFACE_1_0), ids[i]);
++    (void)call(h, h->iface, HI_REMOVE_NETWORK, NULL, "removeNetwork");
++  }
++  if (a.count) br_log(1, "wifi: supplicant: %u network(s) of the framework's removed from it (it adds its own again when it starts)", a.count);
++}
++
++// The newest registerCallback the interface has: it says the version, and an older one of a newer supplicant only fails.
++static int register_callback(sup_hidl *h)
++{
++  static const struct { uint32_t code; const char *token; int minor; } forms[] = {
++    { HI_REGISTER_CALLBACK_1_4, HSUP_STA_IFACE("1.4"), 4 }, { HI_REGISTER_CALLBACK_1_3, HSUP_STA_IFACE("1.3"), 3 },
++    { HI_REGISTER_CALLBACK_1_2, HSUP_STA_IFACE("1.2"), 2 }, { HI_REGISTER_CALLBACK_1_1, HSUP_STA_IFACE("1.1"), 1 },
++    { HI_REGISTER_CALLBACK, HSUP_STA_IFACE("1.0"), 0 } };
++  int rc = -ENOSYS;
++  struct answer a = { 0 };
++  for (unsigned i = 0; i < sizeof forms / sizeof *forms && rc == -ENOSYS; i++) {
++    hb_put_binder(begin(h, forms[i].token), CALLBACK_OBJECT, CALLBACK_OBJECT);
++    a = (struct answer){ 0 };
++    rc = call(h, h->iface, forms[i].code, &a, NULL);
++    if (!rc) h->minor = forms[i].minor;
++  }
++  if (rc) br_log(0, "wifi: supplicant: registerCallback: %s (can the supplicant call into this domain? look for avc denials with "
++                    "scontext=...hal_wifi_supplicant in dmesg)", why(rc, a.specific));
++  return rc;
++}
++
++int sup_hidl_connect(sup_hidl *h, unsigned wait_ms)
++{
++  hsup_iface_info info;
++  h->added_iface = false;
++  int rc = hw_find_service(h->b, HSUP_SUPPLICANT_1_0, h->instance, wait_ms, &h->service);     // every version registers this name too
++  if (rc) {
++    br_log(0, "wifi: supplicant: no " HSUP_SUPPLICANT_1_0 "/%s from hwservicemanager: %s%s", h->instance, why(rc, 0),
++           rc == -ENOENT ? " (not registered, or SELinux denies find to this domain)" : "");
++    return rc;
++  }
++  h->have_service = true;
++  (void)hw_watch(h->b, h->service, DEATH_COOKIE);
++  struct answer a = { .take = take_handle, .out = &h->iface };
++  hsup_put_iface_info(begin(h, HSUP_SUPPLICANT_1_0), &info, h->ifname);
++  rc = call(h, h->service, HS_GET_INTERFACE, &a, NULL);
++  if (rc && !h->look) {
++    // Started without its framework it has no interface (1.0 itself could not add one: its framework had init start it with one).
++    struct answer add = { .take = take_handle, .out = &h->iface };
++    hsup_put_iface_info(begin(h, HSUP_SUPPLICANT_1_1), &info, h->ifname);
++    int added = call(h, h->service, HS_ADD_INTERFACE, &add, NULL);
++    if (!added) { rc = 0; h->added_iface = true; br_log(1, "wifi: supplicant: it had no %s: added (removed again at the return)", h->ifname); }
++    else if (added != -ENOSYS) { rc = added; a.specific = add.specific; }
++  }
++  if (rc) { br_log(0, "wifi: supplicant: no station interface %s: %s", h->ifname, why(rc, a.specific)); return rc; }
++  h->have_iface = true;
++  if (h->look) return 0;
++  if ((rc = register_callback(h))) return rc;
++  br_log(1, "wifi: supplicant: HIDL 1.%d, station interface %s", h->minor, h->ifname);
++  (void)sup_hidl_disconnect(h);
++  remove_networks(h);
++  return 0;
++}
++
++void sup_hidl_drop(sup_hidl *h)
++{
++  if (h->have_network) hw_release(h->b, h->network);
++  if (h->have_iface) hw_release(h->b, h->iface);
++  if (h->have_service) hw_release(h->b, h->service);
++  h->have_network = h->have_iface = h->have_service = h->added_iface = false;
++}
++
++int sup_hidl_disconnect(sup_hidl *h)
++{
++  if (!h->have_iface) return -ENODEV;
++  begin(h, HSUP_STA_IFACE("1.0"));
++  return call(h, h->iface, HI_DISCONNECT, NULL, NULL);
++}
++
++void sup_hidl_forget(sup_hidl *h)
++{
++  if (!h->have_network) return;
++  hb_put_i32(begin(h, HSUP_IFACE_1_0), h->network_id);
++  (void)call(h, h->iface, HI_REMOVE_NETWORK, NULL, NULL);
++  hw_release(h->b, h->network);
++  h->have_network = false;
++}
++
++static int set_mask(sup_hidl *h, int what, uint32_t mask, const char *name)
++{
++  const hsup_setter s = hsup_setter_for(what, h->minor);
++  if (!(mask & s.known)) { br_log(0, "wifi: supplicant: %s: this supplicant (HIDL 1.%d) has nothing of what the network needs (0x%x)", name, h->minor, mask); return -ENOTSUP; }
++  hb_put_i32(begin(h, s.token), (int32_t)(mask & s.known));
++  return call(h, h->network, s.code, NULL, name);
++}
++
++int sup_hidl_add(sup_hidl *h, const struct ow_join *join, const br_wifi_plan *plan, int32_t *id)
++{
++  static const char n0[] = HSUP_STA_NETWORK("1.0");
++  char text[65];
++  if (!h->have_iface) return -ENODEV;
++  struct answer a = { .take = take_handle, .out = &h->network };
++  begin(h, HSUP_IFACE_1_0);
++  int rc = call(h, h->iface, HI_ADD_NETWORK, &a, "addNetwork");
++  if (rc) return rc;
++  h->have_network = true;
++  a = (struct answer){ .take = take_id, .out = &h->network_id };
++  begin(h, HSUP_NETWORK_1_0);
++  rc = call(h, h->network, HN_GET_ID, &a, "getId");
++  if (rc) { hw_release(h->b, h->network); h->have_network = false; return rc; }      // no id to remove it by: the next connect clears it
++  *id = h->network_id;
++  hb_put_bytes(begin(h, n0), join->ssid, join->ssid_length);
++  rc = call(h, h->network, HN_SET_SSID, NULL, "setSsid");
++  if (!rc) rc = set_mask(h, HSUP_KEY_MGMT, plan->key_mgmt, "setKeyMgmt");
++  if (!rc && plan->proto) rc = set_mask(h, HSUP_PROTO, plan->proto, "setProto");
++  if (!rc && plan->pairwise) rc = set_mask(h, HSUP_PAIRWISE, plan->pairwise, "setPairwiseCipher");
++  if (!rc && plan->group) rc = set_mask(h, HSUP_GROUP, plan->group, "setGroupCipher");
++  if (!rc && plan->set_pmf) { hb_put_bool(begin(h, n0), plan->require_pmf); rc = call(h, h->network, HN_SET_REQUIRE_PMF, NULL, "setRequirePmf"); }
++  if (!rc && plan->scan_ssid) { hb_put_bool(begin(h, n0), true); rc = call(h, h->network, HN_SET_SCAN_SSID, NULL, "setScanSsid"); }
++  if (!rc && (plan->psk_passphrase || plan->sae_password)) {
++    if (join->key_length >= sizeof text) rc = -EINVAL;
++    else {
++      memcpy(text, join->key, join->key_length);
++      text[join->key_length] = 0;
++      hb_put_string(begin(h, plan->sae_password ? HSUP_STA_NETWORK("1.2") : n0), text);
++      rc = call(h, h->network, plan->sae_password ? HN_SET_SAE_PASSWORD : HN_SET_PSK_PASSPHRASE, NULL, plan->sae_password ? "setSaePassword" : "setPskPassphrase");
++      for (volatile char *at = text; at < text + sizeof text; at++) *at = 0;      // explicit_bzero is not in API 30
++      hb_wipe(&h->p);
++    }
++  }
++  if (!rc && plan->sae_password && h->minor >= 4) {      // hash-to-element where the access point asks for it
++    hb_put_i32(begin(h, HSUP_STA_NETWORK("1.4")), 1 /* H2E_OPTIONAL, a uint8_t padded to four */);
++    (void)call(h, h->network, HN_SET_SAE_H2E_MODE, NULL, NULL);
++  }
++  if (!rc && plan->psk_raw) {
++    hb_put_buffer(begin(h, n0), join->key, 32);
++    rc = call(h, h->network, HN_SET_PSK, NULL, "setPsk");
++  }
++  if (rc) sup_hidl_forget(h);
++  return rc;
++}
++
++int sup_hidl_select(sup_hidl *h)
++{
++  if (!h->have_network) return -ENODEV;
++  begin(h, HSUP_STA_NETWORK("1.0"));
++  return call(h, h->network, HN_SELECT, NULL, "select");
++}
++
++int sup_hidl_status(sup_hidl *h, uint8_t mac[6], int32_t *networks, unsigned *nnetworks)
++{
++  struct answer a = { .take = take_mac, .out = mac };
++  if (!h->have_iface) return -ENODEV;
++  begin(h, HSUP_STA_IFACE("1.0"));
++  int rc = call(h, h->iface, HI_GET_MAC_ADDRESS, &a, "getMacAddress");
++  if (rc) return rc;
++  a = (struct answer){ .take = take_ids, .out = networks, .max = *nnetworks };
++  begin(h, HSUP_IFACE_1_0);
++  rc = call(h, h->iface, HI_LIST_NETWORKS, &a, "listNetworks");
++  *nnetworks = rc ? 0 : a.count;
++  return rc;
++}
++
++void sup_hidl_close(sup_hidl *h, bool remove_added)
++{
++  hsup_iface_info info;
++  if (!h) return;
++  if (remove_added && h->added_iface && h->have_service) {
++    hsup_put_iface_info(begin(h, HSUP_SUPPLICANT_1_1), &info, h->ifname);
++    (void)call(h, h->service, HS_REMOVE_INTERFACE, NULL, "removeInterface");
++  }
++  sup_hidl_drop(h);
++  hw_close(h->b);
++  free(h);
++}
+diff --git a/engine/runtime/bridges/wifi/supplicant_hidl.h b/engine/runtime/bridges/wifi/supplicant_hidl.h
+new file mode 100644
+index 0000000..950505c
+--- /dev/null
++++ b/engine/runtime/bridges/wifi/supplicant_hidl.h
+@@ -0,0 +1,70 @@
++// SPDX-License-Identifier: MIT
++// The vendor's wpa_supplicant over HIDL: android.hardware.wifi.supplicant@1.0 to 1.4::ISupplicant, for a phone whose vendor half is
++// older than the AIDL service (the Nothing Phone (2): SM8475, vendor 1.4 only). The same work as supplicant.c's AIDL calls; what a
++// join means, its state and its outcome stay in supplicant.c, which owns one of these when the port says wifi.supplicant="hidl".
++#ifndef ONEIOS_BRIDGES_SUPPLICANT_HIDL_H
++#define ONEIOS_BRIDGES_SUPPLICANT_HIDL_H
++
++#include "hidl_binder.h"
++#include "supplicant.h"
++
++#define HSUP "android.hardware.wifi.supplicant@"
++#define HSUP_SUPPLICANT_1_0 HSUP "1.0::ISupplicant"
++#define HSUP_SUPPLICANT_1_1 HSUP "1.1::ISupplicant"
++#define HSUP_IFACE_1_0      HSUP "1.0::ISupplicantIface"
++#define HSUP_NETWORK_1_0    HSUP "1.0::ISupplicantNetwork"
++#define HSUP_STA_IFACE(v)   HSUP v "::ISupplicantStaIface"
++#define HSUP_STA_NETWORK(v) HSUP v "::ISupplicantStaNetwork"
++#define HSUP_CALLBACK(v)    HSUP v "::ISupplicantStaIfaceCallback"
++
++// Transaction codes. HIDL numbers an interface's methods from 1 through all the interfaces it extends, the oldest first, and a call
++// carries the token of the interface that declares it. From the .hal files of hardware/interfaces/wifi/supplicant:
++//   ISupplicant               8 in 1.0, 3 in 1.1, none after
++//   ISupplicantIface 13 +     ISupplicantStaIface: 28 in 1.0, 1 in 1.1, 7 in 1.2, 7 in 1.3, 7 in 1.4
++//   ISupplicantNetwork 3 +    ISupplicantStaNetwork: 69 in 1.0, 2 in 1.1, 14 in 1.2, 16 in 1.3, 9 in 1.4
++//   ISupplicantStaIfaceCallback: 17 in 1.0, 1 in 1.1, 4 in 1.2, 7 in 1.3, 4 in 1.4
++enum { HS_GET_INTERFACE = 1, HS_ADD_INTERFACE = 9 /* 1.1 */, HS_REMOVE_INTERFACE = 10 /* 1.1 */ };
++enum { HI_ADD_NETWORK = 3, HI_REMOVE_NETWORK = 4, HI_LIST_NETWORKS = 6 };                       // ISupplicantIface
++enum { HI_REGISTER_CALLBACK = 14, HI_DISCONNECT = 17, HI_GET_MAC_ADDRESS = 24, HI_REGISTER_CALLBACK_1_1 = 42, HI_REGISTER_CALLBACK_1_2 = 43,
++       HI_REGISTER_CALLBACK_1_3 = 50, HI_REGISTER_CALLBACK_1_4 = 58 };
++enum { HN_GET_ID = 1 };                                                                         // ISupplicantNetwork
++enum { HN_SET_SSID = 5, HN_SET_SCAN_SSID = 7, HN_SET_KEY_MGMT = 8, HN_SET_PROTO = 9, HN_SET_GROUP_CIPHER = 11, HN_SET_PAIRWISE_CIPHER = 12,
++       HN_SET_PSK_PASSPHRASE = 13, HN_SET_PSK = 14, HN_SET_REQUIRE_PMF = 17, HN_SELECT = 66,
++       HN_SET_KEY_MGMT_1_2 = 75, HN_SET_PAIRWISE_CIPHER_1_2 = 77, HN_SET_GROUP_CIPHER_1_2 = 79, HN_SET_SAE_PASSWORD = 87,
++       HN_SET_KEY_MGMT_1_3 = 91, HN_SET_PROTO_1_3 = 93, HN_SET_GROUP_CIPHER_1_3 = 95, HN_SET_PAIRWISE_CIPHER_1_3 = 97,
++       HN_SET_GROUP_CIPHER_1_4 = 105, HN_SET_PAIRWISE_CIPHER_1_4 = 107, HN_SET_SAE_H2E_MODE = 112 };
++enum { HC_STATE_CHANGED = 3, HC_DISCONNECTED = 8, HC_ASSOCIATION_REJECTED = 9, HC_AUTHENTICATION_TIMEOUT = 10, HC_STATE_CHANGED_1_3 = 29,
++       HC_ASSOCIATION_REJECTED_1_4 = 32, HC_NETWORK_NOT_FOUND = 33, HC_LAST = 33 };
++
++// ---- pure: tests/test_wifi_hidl.c ----
++// A setter and the bits its version of the interface knows (a mask with others is refused as invalid arguments). A 1.4 supplicant
++// answers the older ciphers' setters and every older registerCallback with "deprecated", so the newest one is always the one used.
++typedef struct { uint32_t code; const char *token; uint32_t known; } hsup_setter;
++enum { HSUP_KEY_MGMT, HSUP_PROTO, HSUP_PAIRWISE, HSUP_GROUP };
++hsup_setter hsup_setter_for(int what, int minor);              // minor: the supplicant's version 1.minor
++// Which interface declares a callback code: the token such a call carries. NULL: none does.
++const char *hsup_callback_token(uint32_t code);
++// A callback's arguments (after its token). e->kind is a CB_* code of supplicant.h, or 0: nothing the bridge uses.
++void hsup_decode_callback(uint32_t code, hb_reader *r, sup_event *e);
++// SupplicantStatus { SupplicantStatusCode code; string debugMessage }: 0, or -EREMOTEIO with *specific its code; -EPROTO.
++int  hsup_get_status(hb_reader *r, int32_t *specific);
++// IfaceInfo { IfaceType type; string name } of the station interface `ifname`. `info` stays valid until the parcel was sent.
++typedef struct { uint32_t type, pad; struct hb_hidl_ref name; } hsup_iface_info;
++void hsup_put_iface_info(hb_parcel *p, hsup_iface_info *info, const char *ifname);
++
++// ---- the client ----
++typedef struct sup_hidl sup_hidl;
++typedef void (*sup_hidl_event_fn)(void *ctx, const sup_event *e);     // the looper thread, in order
++typedef void (*sup_hidl_died_fn)(void *ctx);
++// look: nothing is registered, added or removed (the tool beside the framework). NULL with the reason logged.
++sup_hidl *sup_hidl_open(const char *ifname, const char *instance, bool look, sup_hidl_event_fn event, sup_hidl_died_fn died, void *ctx);
++int  sup_hidl_connect(sup_hidl *h, unsigned wait_ms);                 // the service, the interface, the callback; the old networks removed
++void sup_hidl_drop(sup_hidl *h);                                      // the handles, after the process died
++int  sup_hidl_add(sup_hidl *h, const struct ow_join *join, const br_wifi_plan *plan, int32_t *id);   // a network with what it needs, not selected
++int  sup_hidl_select(sup_hidl *h);
++int  sup_hidl_disconnect(sup_hidl *h);
++void sup_hidl_forget(sup_hidl *h);                                    // removes the network
++int  sup_hidl_status(sup_hidl *h, uint8_t mac[6], int32_t *networks, unsigned *nnetworks);
++void sup_hidl_close(sup_hidl *h, bool remove_added);
++
++#endif
+diff --git a/engine/runtime/bridges/wifi/wlan.c b/engine/runtime/bridges/wifi/wlan.c
+index 14e864d..43225b7 100755
+--- a/engine/runtime/bridges/wifi/wlan.c
++++ b/engine/runtime/bridges/wifi/wlan.c
+@@ -3,7 +3,7 @@
+ //   frames   AF_PACKET on wlan0 (all types, our own sends not read back, coalesced frames cut by frames.c)
+ //   scans    nl80211 (generic netlink) on wlan0, as wificond does: TRIGGER_SCAN, then GET_SCAN on NEW_SCAN_RESULTS
+ //   link     nl80211 GET_STATION and GET_INTERFACE while joined: signal, rate, channel
+-//   joins    the vendor's wpa_supplicant through its AIDL service (supplicant.c)
++//   joins    the vendor's wpa_supplicant through its AIDL or HIDL service (supplicant.c, supplicant_hidl.c)
+ //   host     wlan0's state as One UI left it, kept in a file and given back (br_wlan_restore): GRO, IPv6 off, and
+ //            its IPv4 addresses removed for the session (one IP stack on the link, iOS's)
+ // Threads: frames (wlan0 to the guest), events (nl80211's scan group), control (the guest's station messages, the
+@@ -442,7 +442,7 @@ static void *control_loop(void *arg)
+   struct br_wlan *w = arg;
+   // The supplicant first: a lazy service, started by this lookup when One UI's framework took it down with itself.
+   w->supplicant = br_supplicant_open(w->ifname, 8000, supplicant_event, w);
+-  br_log(w->supplicant ? 1 : 0, "wifi: %s", w->supplicant ? "the vendor's supplicant is the bridge's: joins by its AIDL service"
++  br_log(w->supplicant ? 1 : 0, "wifi: %s", w->supplicant ? "the vendor's supplicant is the bridge's: joins by its binder service"
+                                                           : "no supplicant: iOS can scan but not join");
+   struct timespec poll_at = after_ms(LINK_POLL_MS);
+   for (;;) {
