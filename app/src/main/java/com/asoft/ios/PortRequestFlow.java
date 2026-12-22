@@ -198,7 +198,7 @@ final class PortRequestFlow {
     }
 
     /** Runs each command as root, one su call each, read only, with a limit on silence and on the whole. */
-    private static PortProbe.Root rootReader() {
+    static PortProbe.Root rootReader() {
         return command -> {
             List<String> lines = new ArrayList<>();
             RootedShell.Outcome o = new RootedShell(command).run(null, lines::add, () -> 10_000L, 40_000L);

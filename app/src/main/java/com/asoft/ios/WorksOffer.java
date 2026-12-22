@@ -6,7 +6,8 @@ import java.util.List;
  * Whether home offers the "works" report for a guest. Pure (WorksOfferTest). All of these, else it stays silent:
  * a list fetched within the last week (no list, no offer: so it is silent offline and until devices.json exists);
  * no "works" row of that list for this phone and guest (a "fails" row does not count: a phone that runs anyway
- * corrects it, so its report is wanted); a good run
+ * corrects it, so its report is wanted; and for iOS 27 a row of the open kind only counts for the phone models it names:
+ * TestedPhones.listedFor); a good run
  * of the guest on this app version (WorksRun.good); the user has not said "Not now" for this guest and app version
  * and has not opened the report for it.
  */
@@ -38,6 +39,15 @@ final class WorksOffer {
      */
     static boolean offer(long nowMs, long listAtMs, List<TestedPhones.Entry> list, String soc, String gpu, String guest,
             WorksRun run, String app, String dismissedApp, String openedApp) {
+        return offer(nowMs, listAtMs, list, soc, gpu, guest, "", run, app, dismissedApp, openedApp);
+    }
+
+    /**
+     * As above, with @model: this phone's own model (Build.MODEL). For iOS 27 a row of the open kind ("ios27-open") silences
+     * the offer only when the row's phones has this model; "" = unknown model, never listed.
+     */
+    static boolean offer(long nowMs, long listAtMs, List<TestedPhones.Entry> list, String soc, String gpu, String guest, String model,
+            WorksRun run, String app, String dismissedApp, String openedApp) {
         long age = nowMs - listAtMs;
         // a clock set back counts as an old list
         if (list == null || listAtMs <= 0 || age < 0 || age > LIST_MAX_AGE_MS) {
@@ -47,7 +57,7 @@ final class WorksOffer {
             return false;
         }
         // only a "works" row silences it: a phone of a family listed as failing that demonstrably runs is the report we want most
-        if (TestedPhones.lookup(list, soc, gpu, guest) == TestedPhones.Verdict.WORKS) {
+        if (TestedPhones.listedFor(list, soc, gpu, guest, model)) {
             return false;
         }
         if (run == null || !run.good(app)) {

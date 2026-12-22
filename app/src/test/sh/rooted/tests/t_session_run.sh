@@ -213,6 +213,7 @@ test_T39() {
   put_file "$STAGE/session/ready"
   put_file "$STAGE/session/return.request" "old"
   put_file "$STAGE/return.cause" "keys 1 booted"
+  put_file "$STAGE/return.run" "1 2 3"
   mkdir -p "$STAGE/control/stop.lock"
   put_file "$STAGE/control/state" returned
   _i=1
@@ -237,6 +238,7 @@ test_T39() {
   assert_nofile "$STAGE/session/ready"
   assert_nofile "$STAGE/session/return.request"
   assert_nofile "$STAGE/return.cause" "the last session's cause is gone with the rebuild"
+  assert_nofile "$STAGE/return.run" "and its numbers"
   assert_nofile "$STAGE/control/stop.lock"
   assert_file_eq "$STAGE/control/state" running
   assert_eq 0 "$(wc -c < "$STAGE/session/xnuhost.log" | tr -d ' ')" "the new session log starts empty"
@@ -489,7 +491,7 @@ test_T46() {
   sess_phone
   run_sess
   assert_rc 0
-  assert_trace_order "^SPAWN display [0-9]+ $STAGE/bin/busybox setsid $STAGE/runtime/bin/oneios-display --session $STAGE/session --takeover --wait 60\$"
+  assert_trace_order "^SPAWN display [0-9]+ $STAGE/bin/busybox setsid $STAGE/runtime/bin/oneios-display --session $STAGE/session --takeover --wait 60 --logical 1440x3120\$"
   _p=$(cat "$STAGE/control/display.pid")
   assert_match '^[0-9]+$' "$_p"
   assert_trace_order "^WRITE /proc/$_p/oom_score_adj 0\$" "^WRITE /sys/fs/cgroup/asoft_session/cgroup.procs $_p\$"

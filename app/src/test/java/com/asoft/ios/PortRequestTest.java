@@ -208,10 +208,10 @@ public class PortRequestTest {
 
     @Test
     public void aCutThatTakesNothingAwayAddsNothing() {
-        // the S25's facts at level 1: four files are not there, and nothing else changes
+        // the S25's facts at level 1: six files are not there, and nothing else changes
         PortFacts f = PortFixtures.s25Facts();
         PortFacts l1 = PortRequest.shorten(f, 1, new ArrayList<String>());
-        assertEquals(f.section(PortFacts.NODES).size() - 4 + 1, l1.section(PortFacts.NODES).size());
+        assertEquals(f.section(PortFacts.NODES).size() - 6 + 1, l1.section(PortFacts.NODES).size());
         // every file there: no "checked=" line is added
         PortFacts all = f.with(PortFacts.NODES, Arrays.asList("/dev/watchdog=yes", "/dev/watchdog0=yes"));
         assertEquals(all.section(PortFacts.NODES), PortRequest.shorten(all, 1, new ArrayList<String>()).section(PortFacts.NODES));
@@ -382,7 +382,9 @@ public class PortRequestTest {
                 "Wi-Fi names", "location", "your apps", "your files", "You read everything first", "nothing is copied to the clipboard",
                 // what is read is named, section by section
                 "CPU clusters", "thermal zones and their trip temperatures", "input devices", "backlight", "GPU's model", "display's modes",
-                "four system interfaces", "init services", "Wi-Fi interface's name", "QRTR", "never what is in them"}) {
+                "four system interfaces", "init services", "Wi-Fi interface's name", "QRTR", "never what is in them",
+                "package name of the one app that is your home screen", "no list of your apps", "up to 60 names of up to 48 characters",
+                "without the ones every Android phone has", "/proc/touchpanel and /dev/xiaomi-touch", "wake, enable or gesture switch"}) {
             assertTrue(part, q.contains(part));
         }
         assertFalse(q.startsWith("Why:"));

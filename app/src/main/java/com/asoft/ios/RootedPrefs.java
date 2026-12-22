@@ -41,8 +41,36 @@ final class RootedPrefs {
 
     /** Written at once: the app is ended seconds after a start. */
     void sessionStarted(int bootCount, long epochSeconds) {
+        sessionStarted(bootCount, epochSeconds, false);
+    }
+
+    /** The same; @madeUp: the phone's port for this start was one the app made up (MadePort), which the app asks about by itself afterwards. */
+    void sessionStarted(int bootCount, long epochSeconds, boolean madeUp) {
         p.edit().putInt("session_boot", bootCount).putLong("session_at", epochSeconds).putLong("last_start_at", epochSeconds)
-                .remove("session_inplace").commit();
+                .putBoolean("last_start_madeup", madeUp).remove("session_inplace").commit();
+    }
+
+    /** The last start was made with a made-up port. */
+    boolean lastStartMadeUp() {
+        return getBoolean("last_start_madeup");
+    }
+
+    /** The start (its lastStartAt) that "How did it go?" was asked about by itself, answered or put off with "Not now"; 0 = none. */
+    long askedFor() {
+        return p.getLong("asked_for", 0);
+    }
+
+    void setAskedFor(long lastStartAt) {
+        p.edit().putLong("asked_for", lastStartAt).apply();
+    }
+
+    /** The made-up port the person accepted, as MadeUp.encode wrote it; "" = none. */
+    String madeUp() {
+        return p.getString("made_up", "");
+    }
+
+    void setMadeUp(String encoded) {
+        p.edit().putString("made_up", encoded == null ? "" : encoded).apply();
     }
 
     /**
@@ -94,6 +122,23 @@ final class RootedPrefs {
 
     void setStartMode(String word) {
         p.edit().putString("start_mode", word == null ? "" : word).apply();
+    }
+
+    /**
+     * A rooted copy (the stage) was seen on this phone: root's status said so. Cleared when it is removed. The app cannot see
+     * the stage without root, so this is what it knows without asking.
+     */
+    boolean stageMade() {
+        return getBoolean("stage_made");
+    }
+
+    void setStageMade(boolean v) {
+        putBoolean("stage_made", v);
+    }
+
+    /** A rooted copy is recorded: seen by a status, or its image set was listed (an earlier version did not keep the first). */
+    boolean stageKnown() {
+        return stageMade() || !imageStamp().isEmpty();
     }
 
     /** The app version (versionCode) whose warnings were read to the end; 0 = never. */

@@ -60,7 +60,7 @@ public class RootedLauncherTest {
     @Test
     public void verbTable() {
         String[] words = {"setup", "status", "put", "preflight", "start", "return", "logs", "logfile", "runtime", "image-list",
-                "store-fix"};
+                "store-fix", "remove"};
         RootedLauncher.Verb[] verbs = RootedLauncher.Verb.values();
         assertEquals(words.length, verbs.length);
         for (int i = 0; i < words.length; i++) {
@@ -77,6 +77,7 @@ public class RootedLauncherTest {
         assertEquals(RootedLauncher.Input.NOTHING, RootedLauncher.Verb.RUNTIME.input);
         assertEquals(RootedLauncher.Input.NOTHING, RootedLauncher.Verb.IMAGE_LIST.input);
         assertEquals(RootedLauncher.Input.NOTHING, RootedLauncher.Verb.STORE_FIX.input);
+        assertEquals(RootedLauncher.Input.NOTHING, RootedLauncher.Verb.REMOVE.input);
     }
 
     // ---- the verbs of one setup (R-14)
@@ -114,6 +115,9 @@ public class RootedLauncherTest {
         assertTrue(launch(RootedLauncher.Verb.RUNTIME, l("none")).contains("'runtime' 'none'"));
         assertTrue(launch(RootedLauncher.Verb.IMAGE_LIST, l()).contains("'image-list'"));
         assertTrue(launch(RootedLauncher.Verb.STORE_FIX, l()).contains("'store-fix'"));
+        // remove takes no argument at all: nothing from the app's side can name another path than the stage
+        assertTrue(launch(RootedLauncher.Verb.REMOVE, l()).contains("'remove'"));
+        bad(RootedLauncher.Verb.REMOVE, "/data");
     }
 
     @Test
@@ -373,7 +377,7 @@ public class RootedLauncherTest {
 
     @Test
     public void validLogId() {
-        String[] good = {"session", "start", "return", "display", "feeder", "xnuhost-1", "xnuhost-123456789012345678",
+        String[] good = {"session", "start", "return", "display", "feeder", "kernel", "xnuhost-1", "xnuhost-123456789012345678",
                 "xnuhost-0007"};
         for (String g : good) {
             assertTrue(g, RootedLauncher.validLogId(g));

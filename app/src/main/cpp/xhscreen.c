@@ -33,7 +33,7 @@
 
 #define FORMAT_RGBA_8888 1
 #define FORMAT_RGBX_8888 2
-#define FORMAT_BGRA_8888 5              // HAL_PIXEL_FORMAT_BGRA_8888: the guest's bytes as they are
+#define FORMAT_BGRA_8888 5              // HAL_PIXEL_FORMAT_BGRA_8888: the guest's bytes as they are; not for surfaceflinger (xhd.h, #979)
 #define HELLO_WAIT_MS 3000
 #define STAT_NS 5000000000ull
 
@@ -178,7 +178,10 @@ JNIEXPORT jint JNICALL Java_com_asoft_ios_HostedScreen_nRun(JNIEnv *env, jclass 
   const struct xhd_frame *f = &c->frame;
   ANativeWindow *window = ANativeWindow_fromSurface(env, surface);
   if (!window) { LOGE("screen: no native window for the surface"); return -1; }
-  int format = FORMAT_BGRA_8888;
+  // R,G,B,X with B and R swapped in the copy: a B,G,R,A buffer aborts Android 16's GLES surfaceflinger ("Unable to generate
+  // SkImage") when it composes the layer on the GPU (xhd.h; #979, and #820 on the S22/S23). B,G,R,A only where no R,G,B,X
+  // buffer can be had.
+  int format = FORMAT_RGBX_8888;
   ANativeWindow_setBuffersGeometry(window, (int32_t)f->width, (int32_t)f->height, format);
   struct xhd_rect pending = { 0, 0, f->width, f->height };
   unsigned long frames = 0;
@@ -201,9 +204,9 @@ JNIEXPORT jint JNICALL Java_com_asoft_ios_HostedScreen_nRun(JNIEnv *env, jclass 
     int error = ANativeWindow_lock(window, &buffer, &dirty);
     uint64_t t1 = now_ns();
     if (error) {
-      if (frames == 0 && format != FORMAT_RGBX_8888) {        // no B,G,R,A buffers here: R,G,B,X and a swap
-        LOGI("screen: no buffer in format %d (%d), using R,G,B,X", format, error);
-        format = FORMAT_RGBX_8888;
+      if (frames == 0 && format != FORMAT_BGRA_8888) {        // no R,G,B,X buffers here: B,G,R,A, the bytes as they are
+        LOGI("screen: no buffer in format %d (%d), using B,G,R,A", format, error);
+        format = FORMAT_BGRA_8888;
         ANativeWindow_setBuffersGeometry(window, (int32_t)f->width, (int32_t)f->height, format);
         continue;
       }
@@ -305,15 +308,16 @@ static struct {
   int last;
 } g_ring = { .lock = PTHREAD_MUTEX_INITIALIZER, .fd = -1, .current = -1, .last = -1 };
 
-// out_w x out_h pixels of a B,G,R,X picture, nearest neighbour, as opaque ARGB ints.
+// out_w x out_h pixels of a B,G,R,X picture (R,G,B,X when rgbx), nearest neighbour, as opaque ARGB ints.
 static void snapshot_rows(JNIEnv *env, jintArray out, jint out_w, jint out_h, jint *row, const uint8_t *pixels, uint32_t stride,
-                          uint32_t width, uint32_t height)
+                          uint32_t width, uint32_t height, bool rgbx)
 {
+  const unsigned r = rgbx ? 0 : 2, b = rgbx ? 2 : 0;
   for (jint y = 0; y < out_h; y++) {
     const uint8_t *line = pixels + (size_t)((uint64_t)y * height / (uint32_t)out_h) * stride;
     for (jint x = 0; x < out_w; x++) {
       const uint8_t *p = line + (size_t)((uint64_t)x * width / (uint32_t)out_w) * 4;
-      row[x] = (jint)(0xff000000u | (uint32_t)p[2] << 16 | (uint32_t)p[1] << 8 | (uint32_t)p[0]);
+      row[x] = (jint)(0xff000000u | (uint32_t)p[r] << 16 | (uint32_t)p[1] << 8 | (uint32_t)p[b]);
     }
     (*env)->SetIntArrayRegion(env, out, y * out_w, out_w, row);
   }
@@ -340,14 +344,14 @@ JNIEXPORT jint JNICALL Java_com_asoft_ios_HostedScreen_nSnapshot(JNIEnv *env, jc
     const uint8_t *pixels = g_ring.last >= 0 && g_ring.last < RING_BUFFERS ? g_ring.map[g_ring.last] : NULL;
     if (pixels && g_ring.map_width && g_ring.map_height && (size_t)g_ring.map_width * 4 <= g_ring.map_stride &&
         (size_t)g_ring.map_stride * g_ring.map_height <= g_ring.map_bytes) {
-      snapshot_rows(env, out, out_w, out_h, row, pixels, g_ring.map_stride, g_ring.map_width, g_ring.map_height);
+      snapshot_rows(env, out, out_w, out_h, row, pixels, g_ring.map_stride, g_ring.map_width, g_ring.map_height, true);
       result = 0;
     }
   }
   pthread_mutex_unlock(&g_ring.lock);
   const struct xhd_frame *f = &c->frame;
   if (!ring && f->pixels && f->width && f->height && (size_t)f->width * 4 <= f->stride && (size_t)f->stride * f->height <= f->bytes) {
-    snapshot_rows(env, out, out_w, out_h, row, f->pixels, f->stride, f->width, f->height);
+    snapshot_rows(env, out, out_w, out_h, row, f->pixels, f->stride, f->width, f->height, false);
     result = 0;
   }
   free(row);
@@ -565,9 +569,11 @@ JNIEXPORT jint JNICALL Java_com_asoft_ios_HostedScreen_nRunRing(JNIEnv *env, jcl
   bool taken = false;
   const char *why = NULL;
   char why_text[160];
-  // B,G,R,A, the guest's bytes, written by xnuhost's CPU and read by the composer
+  // R,G,B,A, written by xnuhost's CPU in that order (XHD_BUFFER_RGBX: it swaps the guest's B and R as it copies) and read
+  // by the composer or, when surfaceflinger composes the layer itself, by its RenderEngine. Not B,G,R,A: Android 16's first
+  // release aborts in its GLES RenderEngine on such a buffer (xhd.h, #979).
   for (; made < RING_BUFFERS; made++) {
-    AHardwareBuffer_Desc d = { .width = f->width, .height = f->height, .layers = 1, .format = FORMAT_BGRA_8888,
+    AHardwareBuffer_Desc d = { .width = f->width, .height = f->height, .layers = 1, .format = FORMAT_RGBA_8888,
                                .usage = AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN | AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY |
                                         AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE };
     int error = AHardwareBuffer_allocate(&d, &buffers[made]);
@@ -585,7 +591,7 @@ JNIEXPORT jint JNICALL Java_com_asoft_ios_HostedScreen_nRunRing(JNIEnv *env, jcl
       made++;                                          // this one was allocated and is released below
       break;
     }
-    struct xhd_message b = { { 'X', 'H', 'D', 'B' }, made, d.width, d.height, stride };
+    struct xhd_message b = { { 'X', 'H', 'D', 'B' }, made | XHD_BUFFER_RGBX, d.width, d.height, stride };
     error = xhd_send_fd(c->fd, &b, dmabuf);
     // (every buffer has the first one's layout, or it is not mapped: the picture reads them with one stride)
     if (!error && (made == 0 || ((size_t)stride * d.height == map_bytes && stride == map_stride))) {
@@ -595,7 +601,7 @@ JNIEXPORT jint JNICALL Java_com_asoft_ios_HostedScreen_nRunRing(JNIEnv *env, jcl
     if (owned) close(dmabuf);
     if (error) { snprintf(why_text, sizeof why_text, "buffer %u not sent: %s", made, strerror(-error)); why = why_text; made++; break; }
     if (made == 0)
-      LOGI("screen: ring: %ux%u buffers, stride %u, %lld bytes each, dma-buf from %s", d.width, d.height, d.stride, (long long)size,
+      LOGI("screen: ring: %ux%u R,G,B,A buffers, stride %u, %lld bytes each, dma-buf from %s", d.width, d.height, d.stride, (long long)size,
            get_handle ? "the native handle" : "a socket pair");
   }
   if (!why) {
@@ -606,7 +612,7 @@ JNIEXPORT jint JNICALL Java_com_asoft_ios_HostedScreen_nRunRing(JNIEnv *env, jcl
     if (error == -ECANCELED) result = 1;
     else if (error == -ECONNRESET || error == -EPIPE) result = 0;
     else if (error) { snprintf(why_text, sizeof why_text, "no answer to the buffers: %s", strerror(-error)); why = why_text; }
-    else if (answered != made) why = "xnuhost did not take the buffers (an older xnuhost)";
+    else if (answered != made) why = "xnuhost did not take the buffers (an older xnuhost, or one without R,G,B,A buffers)";
     else taken = true;
   }
   if (!taken) {

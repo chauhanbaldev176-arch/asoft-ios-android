@@ -84,7 +84,7 @@ public class PortCatalogMergeTest {
     public void aFetchedPortForAPhoneTheBuildHasNoPortForIsUsed() throws IOException {
         PortCatalog c = merged(one(NEW, xiaomi()));
         assertEquals(c.problems.toString(), 0, c.problems.size());
-        assertEquals(Arrays.asList(S24, "device/samsung/m3q/port.toml", "device/samsung/pa1q/port.toml", S25, NEW), paths(c));
+        assertEquals(Arrays.asList("device/nothing/Asteroids/port.toml", "device/nothing/Pong/port.toml", "device/samsung/dm3q/port.toml", S24, "device/samsung/m3q/port.toml", "device/samsung/pa1q/port.toml", S25, NEW), paths(c));
         PortFile p = c.find(phone("25010PN30G", "xuanyuan", "SM8750"));
         assertNotNull(p);
         assertTrue(p.fromGithub());
@@ -111,7 +111,7 @@ public class PortCatalogMergeTest {
         assertTrue(p.fromGithub());
         assertEquals(2, p.revision);
         assertEquals("works", p.tier);
-        assertEquals("the folder is still there once", 4, up.ports.size());
+        assertEquals("the folder is still there once", 7, up.ports.size());
 
         // the build's port at revision 3 beats a fetched revision 2, and the same number does not replace it
         Map<String, String> files = new LinkedHashMap<>(PortFiles.all());
@@ -150,14 +150,29 @@ public class PortCatalogMergeTest {
 
     @Test
     public void aFormatTheBuildDoesNotReadSaysToUpdateTheApp() throws IOException {
-        String future = xiaomi().replace("format     = 1", "format     = 2");
+        String future = xiaomi().replace("format     = 1", "format     = 3");
         PortCatalog c = merged(one(NEW, future));
         assertNull(c.find(phone("25010PN30G", "xuanyuan", "SM8750")));
         assertEquals(PortCatalog.UPDATE_THE_APP, c.refusalFor(phone("25010PN30G", "xuanyuan", "SM8750")));
         assertNull(c.refusalFor(phone("SM-S938B", "pa3q", "SM8750")));
         assertNull(c.refusalFor(null));
         assertTrue(named(c, "the app needs an update"));
-        assertEquals(4, c.ports.size());
+        assertEquals(7, c.ports.size());
+    }
+
+    @Test
+    public void aPortOfFormat2IsReadWithItsZoneAndOneOfFormat1MayNotHaveTheKey() throws IOException {
+        String two = xiaomi().replace("format     = 1", "format     = 2") + "\n[thermal]\nzone_skin = [\"quiet_therm\"]\n";
+        PortCatalog c = merged(one(NEW, two));
+        PortFile p = c.find(phone("25010PN30G", "xuanyuan", "SM8750"));
+        assertNotNull(c.problems.toString(), p);
+        assertEquals("2", p.conf.get("port.format"));
+        assertEquals("quiet_therm", p.conf.get("thermal.zone_skin"));
+        assertNull(c.refusalFor(phone("25010PN30G", "xuanyuan", "SM8750")));
+        // the key without the format: not read, and named (an app that reads format 1 only does the same, silently)
+        PortCatalog one = merged(one(NEW, two.replace("format     = 2", "format     = 1")));
+        assertNull(one.find(phone("25010PN30G", "xuanyuan", "SM8750")));
+        assertTrue(one.problems.toString(), named(one, "zone_skin is a key of format 2 and the file says format 1"));
     }
 
     @Test
@@ -166,7 +181,7 @@ public class PortCatalogMergeTest {
         fetched.put(NEW, xiaomi().replace("tier       = \"partial\"", "tier       = \"great\""));
         fetched.put("device/zz/other/port.toml", "this is [not toml");
         PortCatalog c = merged(fetched);
-        assertEquals(4, c.ports.size());
+        assertEquals(7, c.ports.size());
         assertNull(c.find(phone("25010PN30G", "xuanyuan", "SM8750")));
         assertTrue(c.problems.toString(), named(c, "GitHub: " + NEW + ": [port] tier"));
         assertTrue(c.problems.toString(), named(c, "GitHub: device/zz/other/port.toml: "));
@@ -186,7 +201,7 @@ public class PortCatalogMergeTest {
         Map<String, String> fetched = new LinkedHashMap<>();
         fetched.put("schema/port-1.toml", "[tables]\nport = true\n");
         PortCatalog s = merged(fetched);
-        assertEquals(4, s.ports.size());
+        assertEquals(7, s.ports.size());
         assertTrue(s.problems.toString(), named(s, "schema/port-1.toml"));
     }
 
@@ -222,11 +237,11 @@ public class PortCatalogMergeTest {
         String twin = PortFiles.text(S24).replace("e3q", "zzq");
         PortCatalog c = merged(one("device/zz/zzq/port.toml", twin));
         // the same device and SoC as the S24 would be needed for a clash; here the device differs, so it is a new port
-        assertEquals(5, c.ports.size());
+        assertEquals(8, c.ports.size());
         assertNotNull(c.find(phone("SM-S928B", "zzq", "SM8650")));
         String clash = PortFiles.text(S24).replace("Galaxy S24 Ultra", "Twin");
         PortCatalog d = merged(one("device/zz/e3q/port.toml", clash));
-        assertEquals(4, d.ports.size());
+        assertEquals(7, d.ports.size());
         assertTrue(d.problems.toString(), named(d, "matches the same phone as " + S24));
     }
 

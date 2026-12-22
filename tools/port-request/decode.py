@@ -362,6 +362,27 @@ def zone_candidates(kinds, word):
     return names, unnamed
 
 
+# What a zone kind may contain to be offered as the phone's case sensor (zone_skin, format 2). Only a candidate: whether a zone
+# is a case sensor, and which one, is for a run on the phone to say.
+SKIN_WORDS = ("skin", "shell", "quiet", "case", "board", "pa-therm", "pa_therm", "xo")
+
+
+def skin_candidates(kinds):
+    """(names, unnamed): what a port could name the zone kinds whose name has one of SKIN_WORDS, as zone_candidates does."""
+    names = []
+    unnamed = []
+    for kind, _, _ in kinds:
+        low = kind.lower()
+        if not any(w in low for w in SKIN_WORDS):
+            continue
+        name = kind if "#" not in kind else kind.split("#")[0]
+        if ("#" in kind and not name.endswith("-")) or not _ZONE_NAME.fullmatch(name):
+            unnamed.append(kind)
+        elif name not in names:
+            names.append(name)
+    return names, unnamed
+
+
 _INPUT_LINE = re.compile(r'^device="(.*)"((?: [A-Z][A-Z0-9_]*)*)$')
 _ROLES = (("ABS_MT_POSITION_X", "touch panel"), ("KEY_VOLUMEUP", "volume up key"), ("KEY_VOLUMEDOWN", "volume down key"),
           ("KEY_POWER", "power key"), ("FF_PERIODIC", "vibrator"))
@@ -439,6 +460,37 @@ def nodes(facts):
         path, eq, there = line.rpartition("=")
         if eq and path.startswith("/") and there in ("yes", "no"):
             out[path] = there
+    return out
+
+
+def home_app(facts):
+    """The home app's package from the home section, or None (an old request has none)."""
+    return get(facts, "home", "launcher", None)
+
+
+def other_services(facts):
+    """[name] of the services section (the running init services that are not on every phone), and the count left out ("more=")."""
+    names = []
+    more = 0
+    for line in facts.get("services", []):
+        if line.startswith("more="):
+            more = int(line[len("more="):]) if line[len("more="):].isdigit() else 0
+        elif line.startswith("names="):
+            more = int(line[len("names="):]) if line[len("names="):].isdigit() else 0
+            names = []
+            more = -more      # a shortened request has only the count of names
+        elif line:
+            names.append(line)
+    return names, more
+
+
+def touch_entries(facts):
+    """[(kind, name)] of the touch section: class (relative to /sys/class), input (the touch input device's folder), proc."""
+    out = []
+    for line in facts.get("touch", []):
+        kind, eq, name = line.partition("=")
+        if eq and kind in ("class_entry", "input_entry", "proc_entry"):
+            out.append((kind[:-len("_entry")], name))
     return out
 
 
@@ -650,6 +702,24 @@ def _summary_sections(facts):
     out.append("**Wi-Fi interface:** " + (codes(wifi) if wifi else "none seen")
                + ("; %s other network interfaces were only counted" % code(get(facts, "wifi", "other_interfaces"))
                   if get(facts, "wifi", "other_interfaces", None) is not None else "") + ".")
+    # the home app, the other running services and the touch driver (a request made before they were read has none)
+    if facts.get("home"):
+        out.append("")
+        out.append("**Home app:** " + (code(home_app(facts)) if home_app(facts) else "none seen") + ".")
+    if facts.get("services"):
+        names, more = other_services(facts)
+        out.append("")
+        if more < 0:
+            out.append("**Other running init services** (not on every Android phone): this request was shortened to the count, "
+                       "%s." % code(str(-more)))
+        else:
+            out.append("**Other running init services** (not on every Android phone): "
+                       + (codes(names, MAX_ROWS) if names else "none")
+                       + (" and %s more left out" % code(str(more)) if more > 0 else "") + ".")
+    if facts.get("touch"):
+        out.append("")
+        out.append("**Touch driver entries** (names only; the ones that look like a wake, enable or gesture switch): "
+                   + ", ".join("%s `%s`" % (kind, plain(name, 60)) for kind, name in touch_entries(facts)[:MAX_ROWS]) + ".")
     return out
 
 
@@ -740,6 +810,39 @@ def _names(values, limit=12):
     return shown + (" and %d more" % (len(values) - limit) if len(values) > limit else "")
 
 
+def touch_hints(facts, files):
+    """Comment lines about the touch driver's switches, from the touch section and the two touch nodes; none for a request that
+    has neither (made before they were read)."""
+    out = []
+    entries = touch_entries(facts)
+    nodes_seen = [p for p in ("/proc/touchpanel", "/dev/xiaomi-touch") if p in files]
+    if not entries and not nodes_seen:
+        return out
+    if nodes_seen:
+        out.append("#   touch driver nodes: " + ", ".join("%s %s" % (p, "is there" if files[p] == "yes" else "is not there")
+                                                          for p in nodes_seen))
+        if any(files[p] == "yes" for p in nodes_seen):
+            out.append("#   (a vendor touch node the format has no key for: it needs a format change and an engine change, "
+                       "not a draft line)")
+    used = None
+    for kind, name in entries:
+        if kind != "class":
+            continue
+        parts = name.split("/")
+        if len(parts) == 3 and re.fullmatch(r"[a-z0-9_]{2,31}", parts[0]) and re.fullmatch(r"[a-z0-9_]{1,16}", parts[1]) \
+                and re.fullmatch(r"[a-z][a-z0-9_]{1,31}", parts[2]):
+            out.append(_hint("wake_dir", 11, '"/sys/class/%s"' % parts[0], "an entry of /sys/class that looks like a wake switch: " + plain(name, 60)))
+            out.append(_hint("wake_prefix", 11, '"%s"' % parts[1]))
+            out.append(_hint("wake_node", 11, '"%s"' % parts[2]))
+            used = name
+            break
+    others = ["%s %s" % (kind, plain(name, 40)) for kind, name in entries if not (kind == "class" and name == used)]
+    if others:
+        out.append("#   touch driver entries that look like a wake, enable or gesture switch (names only; only a run on the phone "
+                   "tells what each does): " + _names(others, 12))
+    return out
+
+
 def hints(facts):
     """What the facts suggest for the data tables of a port file, as TOML comment lines only: a "# key = value" line is a
     candidate that fits the key's pattern in ports/schema/port-1.toml, an indented line is something to know. Nothing here
@@ -774,6 +877,16 @@ def hints(facts):
             if unnamed:
                 note += "; no fixed name for: " + _names(unnamed, 4)
             out.append(_hint(key, 8, _strings(names[:6]), note))
+        names, unnamed = skin_candidates(kinds)
+        seen = ["%s (%d)" % (plain(k, 40), n) for k, n, _ in kinds if any(w in k.lower() for w in SKIN_WORDS)]
+        if seen:
+            note = "needs format = 2 in [port]; zone kinds and how many: " + ", ".join(seen[:8])
+            if unnamed:
+                note += "; no fixed name for: " + _names(unnamed, 4)
+            out.append(_hint("zone_skin", 8, _strings(names[:6]), note))
+        else:
+            out.append("#   zone_skin: no zone kind looks like a case sensor (%s); the case_board and case_charger nodes below come first"
+                       % ", ".join(SKIN_WORDS))
         trips = sorted({int(t) for k, _, ts in kinds if k.lower().startswith("cpu") for t in ts if t.isdigit()})
         if trips:
             out.append("#   the kernel's trips of the cpu kinds, whole degrees: %s. skin, soc, battery and heat are in tenths"
@@ -848,6 +961,7 @@ def hints(facts):
     else:
         out.append("#   wake_dir, wake_prefix, wake_node: /sys/class/sec/tsp*/enabled is not there; how this phone's touch")
         out.append("#   controller is woken is not in the facts")
+    out += touch_hints(facts, files)
     out += ["#", "# [haptics]"]
     out.append(name_hint("device_name", 11, shake[0] if shake else None, shake, "has FF_PERIODIC",
                          "no input device has FF_PERIODIC"))
@@ -901,7 +1015,19 @@ def hints(facts):
                          + ("; also: " + _names([n for n, _ in extra[1:]]) if len(extra) > 1 else "")))
     else:
         out.append("#   zygote_extra: no zygote service but zygote itself was seen")
-    out.append("#   launcher: not read (the app reads no list of apps); the home app's package is written by hand.")
+    more_services, _ = other_services(facts)
+    fit_more = [n for n in more_services if _SERVICE_NAME.fullmatch(n)]
+    if fit_more:
+        out.append("#   restart_services: other running init services, not on every Android phone (candidates only; which of "
+                   "them the way back must start again is seen on a run): " + _names(fit_more, 30))
+        zy = [n for n in fit_more if "zygote" in n.lower()]
+        if zy:
+            out.append("#   zygote_extra: also running with zygote in the name: " + _names(zy))
+    launcher = home_app(facts)
+    if launcher and re.fullmatch(r"[a-z][a-z0-9_]*([.][a-z][a-z0-9_]*){1,6}", launcher):
+        out.append(_hint("launcher", 12, '"%s"' % launcher, "the package that answers the HOME intent"))
+    else:
+        out.append("#   launcher: not read (the app reads no list of apps); the home app's package is written by hand.")
 
     # bluetooth
     out += ["#", "# [bluetooth]"]
@@ -940,8 +1066,9 @@ def hints(facts):
         out.append(_hint("supplicant_instance", 19, '"%s"' % sup_aidl[0][4], "ISupplicant over AIDL"
                          + (", the default" if sup_aidl[0][4] == "default" else "")))
     elif sup:
-        out.append("#   Only a HIDL ISupplicant is on this phone. The format's wifi.supplicant has the one value \"aidl\":")
-        out.append("#   the engine joins a network through the AIDL supplicant only. No key to write.")
+        out.append(_hint("supplicant", 19, '"hidl"', "only a HIDL ISupplicant is on this phone, the default is aidl"))
+        if _HAL_INSTANCE.fullmatch(sup[0][4]) and sup[0][4] != "default":
+            out.append(_hint("supplicant_instance", 19, '"%s"' % sup[0][4], "ISupplicant over HIDL"))
     else:
         out.append("#   supplicant_instance: no android.hardware.wifi.supplicant.ISupplicant was seen, registered or declared")
 

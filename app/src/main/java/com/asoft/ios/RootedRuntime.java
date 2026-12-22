@@ -168,13 +168,14 @@ final class RootedRuntime {
     /**
      * Whether {@code image-list} is to run: the stage says it has no lists, or it has (said "present") but the image
      * set changed since this app last had them made (a stamp kept then differs from {@code nowStamp}). A stamp never
-     * kept (an empty string) does not force a run.
+     * kept (an empty string) forces a run too: the lists are then of an image this install never saw (the stage outlives
+     * the app in /data/adb), and the session's preflight would refuse an image set that differs from them.
      */
     static boolean listImage(boolean listsSaid, boolean listsPresent, String keptStamp, String nowStamp) {
         if (listsSaid && !listsPresent) {
             return true;
         }
-        return listsSaid && keptStamp != null && !keptStamp.isEmpty() && !keptStamp.equals(nowStamp);
+        return listsSaid && (keptStamp == null || keptStamp.isEmpty() || !keptStamp.equals(nowStamp));
     }
 
     // ---- Android part

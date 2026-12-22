@@ -1,6 +1,7 @@
 package com.asoft.ios;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -102,7 +103,38 @@ final class PortProbe {
         "/dev/softdog",
         "/dev/dma_heap/system",
         "/mnt/vendor/efs/bluetooth/bt_addr",
+        "/proc/touchpanel",
+        "/dev/xiaomi-touch",
     };
+
+    /**
+     * The one app that answers the HOME intent: the holder of the home role first, then the activity the system would open for the
+     * HOME category (its last line). Only a package name is kept (see {@link #home}); no list of apps is asked for, and no
+     * permission is needed: the command runs as root.
+     */
+    static final String HOME_COMMAND = "cmd role get-role-holders --user 0 android.app.role.HOME 2>/dev/null; echo @@intent; "
+            + "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null | tail -n 1";
+
+    /**
+     * The services init has running, by name only: the listing goes straight into a pattern that lets only "init.svc.NAME" =
+     * running lines out. {@link #services} drops what every phone has and keeps the rest to a cap.
+     */
+    static final String SERVICES_COMMAND = "getprop | grep -E '^\\[init\\.svc\\.[A-Za-z0-9._@-]+\\]: \\[running\\]'";
+
+    /** The words of an entry's name that make it look like a wake, enable or gesture switch. */
+    static final String TOUCH_WORDS = "wake|enable|gesture|tap|double|doze|suspend";
+
+    /**
+     * The touch driver: the names (never the contents) of the entries of /sys/class/touch* that look like such a switch, then of
+     * the sysfs folder of the input device that has ABS_MT_POSITION_X (bit 53 of its abs capabilities), then of /proc/touchpanel.
+     * Bit 53 is bit 1 of the 14th hex digit from the right, so the test is on that digit: the phone's shell counts in 32 bits.
+     */
+    static final String TOUCH_COMMAND = "(cd /sys/class && ls -d touch*/* touch*/*/* 2>/dev/null | grep -i -E '" + TOUCH_WORDS + "'); "
+            + "echo @@input; for d in /sys/class/input/input[0-9]*; do a=$(cat $d/capabilities/abs 2>/dev/null); a=${a##* }; "
+            + "case \"$a\" in \"\"|*[!0-9a-f]*) continue;; ??????????????*) ;; *) continue;; esac; "
+            + "b=${a%?????????????}; c=${b#\"${b%?}\"}; "
+            + "case \"$c\" in [2367abef]) ls $d/device 2>/dev/null | grep -i -E '" + TOUCH_WORDS + "';; esac; done; "
+            + "echo @@proc; ls /proc/touchpanel 2>/dev/null | grep -i -E '" + TOUCH_WORDS + "'";
 
     /** Command id to command text, in the order they run. */
     static final Map<String, String> COMMANDS = new LinkedHashMap<>();
@@ -134,6 +166,9 @@ final class PortProbe {
         COMMANDS.put("nodes", "for n in " + String.join(" ", NODES) + "; do [ -e \"$n\" ] && echo \"$n=yes\" || echo \"$n=no\"; done");
         COMMANDS.put("qrtr", "grep -c -i qipcrtr /proc/net/protocols 2>/dev/null; echo @@nodes; ls /dev 2>/dev/null | grep -i qrtr");
         COMMANDS.put("wifi", "ls /sys/class/net 2>/dev/null");
+        COMMANDS.put("home", HOME_COMMAND);
+        COMMANDS.put("running", SERVICES_COMMAND);
+        COMMANDS.put("touch", TOUCH_COMMAND);
     }
 
     // ---- reading the phone ----
@@ -175,6 +210,9 @@ final class PortProbe {
         nodes(f, got.get("nodes").lines);
         qrtr(f, got.get("qrtr").lines);
         wifi(f, got.get("wifi").lines);
+        home(f, got.get("home").lines);
+        services(f, got.get("running").lines);
+        touch(f, got.get("touch").lines);
         if (f.dropped() > 0) {
             // what the filter refused is not kept, only how many lines
             f.add(PortFacts.REQUEST, "filtered=" + f.dropped());
@@ -717,6 +755,141 @@ final class PortProbe {
         }
         if (listed > 0 || others > 0) {
             f.add(PortFacts.WIFI, "other_interfaces=" + others);
+        }
+    }
+
+    // ---- the home app ----
+
+    private static final Pattern PACKAGE_NAME = Pattern.compile("^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){1,6}$");
+
+    /**
+     * "launcher=PACKAGE": the one package that answers the HOME intent, from the home role's holder or, when the system names
+     * none, from the activity it would open. Nothing but the package name is kept ("android" is the chooser, not an app).
+     */
+    static void home(PortFacts f, List<String> lines) {
+        String holder = null;
+        String viaIntent = null;
+        boolean intent = false;
+        for (String l : lines) {
+            String t = l.trim();
+            if (t.equals("@@intent")) {
+                intent = true;
+                continue;
+            }
+            String pkg = t.indexOf('/') > 0 ? t.substring(0, t.indexOf('/')) : t;
+            if (!PACKAGE_NAME.matcher(pkg).matches()) {
+                continue;
+            }
+            if (intent) {
+                viaIntent = pkg;
+            } else if (holder == null) {
+                holder = pkg;
+            }
+        }
+        String home = holder != null ? holder : viaIntent;
+        if (home != null) {
+            f.add(PortFacts.HOME, "launcher=" + home);
+        }
+    }
+
+    // ---- the services init has running ----
+
+    /** No more service names than this, and none longer; the rest is only counted ("more="). */
+    static final int MAX_SERVICES = 60;
+    static final int MAX_SERVICE_NAME = 48;
+    private static final Pattern RUNNING_SERVICE = Pattern.compile("^\\[init\\.svc\\.([A-Za-z0-9._@-]+)\\]:\\s*\\[running\\]\\s*$");
+    /** Services every Android phone runs, by their whole name. */
+    private static final java.util.Set<String> AOSP_SERVICES = new java.util.HashSet<>(Arrays.asList(
+            "adbd", "apexd", "apexd-bootstrap", "apexd-snapshotde", "audioserver", "bootanim", "bpfloader", "cameraserver", "credstore",
+            "dumpstate", "drmserver", "gatekeeperd", "gsid", "hwservicemanager", "idmap2d", "incidentd", "installd", "keystore",
+            "keystore2", "lmkd", "logd", "logd-auditctl", "logd-reinit", "mdnsd", "mediadrm", "mediaextractor", "mediametrics",
+            "mediaserver", "mediaswcodec", "mtectrl", "netd", "odsign", "prng_seeder", "servicemanager", "sdcard", "statsd", "storaged",
+            "surfaceflinger", "system_suspend", "tombstoned", "ueventd", "update_engine", "update_verifier", "vold", "vndservicemanager",
+            "wificond", "wpa_supplicant", "ril-daemon", "vendor.keymint-default", "flags_health_check", "heapprofd", "logcatd",
+            "tombstoned", "gpu_service", "iorapd", "fuse_sdcard", "fuseblk", "adbd_reset"));
+    /** Services whose name starts with one of these are the platform's too. */
+    private static final String[] AOSP_SERVICE_PREFIXES = {"android.hardware.", "android.hidl.", "android.system.", "apexd", "boringssl",
+            "derive_", "fuse_", "snapshotctl", "bootstat", "dmesgd", "storaged", "update_engine", "tradeinmode", "traced", "perfetto"};
+
+    /**
+     * "name" lines: the names of the services init has running that are not on every phone, so that a draft can offer them for
+     * the keys that restart services. The ones [init] already lists (composer, zygote, perf) and the platform's own are left out;
+     * names come in sorted order, at most MAX_SERVICES of at most MAX_SERVICE_NAME characters, and "more=N" counts the rest.
+     */
+    static void services(PortFacts f, List<String> lines) {
+        java.util.TreeSet<String> names = new java.util.TreeSet<>();
+        int more = 0;
+        for (String l : lines) {
+            Matcher m = RUNNING_SERVICE.matcher(l.trim());
+            if (!m.matches()) {
+                continue;
+            }
+            String name = m.group(1);
+            if (INIT_WANTED.matcher(name).find() || platformService(name)) {
+                continue;
+            }
+            if (name.length() > MAX_SERVICE_NAME) {
+                more++;
+                continue;
+            }
+            names.add(name);
+        }
+        int n = 0;
+        for (String name : names) {
+            if (n++ >= MAX_SERVICES) {
+                more++;
+            } else {
+                f.add(PortFacts.SERVICES, name);
+            }
+        }
+        if (more > 0 && f.has(PortFacts.SERVICES)) {
+            f.add(PortFacts.SERVICES, "more=" + more);
+        }
+    }
+
+    private static boolean platformService(String name) {
+        if (AOSP_SERVICES.contains(name)) {
+            return true;
+        }
+        for (String p : AOSP_SERVICE_PREFIXES) {
+            if (name.startsWith(p)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // ---- the touch driver ----
+
+    private static final Pattern CLASS_ENTRY = Pattern.compile("^touch[A-Za-z0-9_.-]{0,30}(/[A-Za-z0-9_.-]{1,40}){1,2}$");
+    private static final Pattern ENTRY_NAME = Pattern.compile("^[A-Za-z0-9_.-]{1,40}$");
+    /** No more entries than this of each kind. */
+    static final int MAX_TOUCH_ENTRIES = 10;
+
+    /**
+     * Where the touch driver keeps a switch: "class_entry=touchscreen/double_tap_enable" (relative to /sys/class),
+     * "input_entry=NAME" (the touch input device's sysfs folder) and "proc_entry=NAME" (/proc/touchpanel). Names only.
+     */
+    static void touch(PortFacts f, List<String> lines) {
+        String kind = "class_entry=";
+        int[] count = new int[3];
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (String l : lines) {
+            String t = l.trim();
+            if (t.equals("@@input")) {
+                kind = "input_entry=";
+                continue;
+            }
+            if (t.equals("@@proc")) {
+                kind = "proc_entry=";
+                continue;
+            }
+            int k = kind.startsWith("class") ? 0 : kind.startsWith("input") ? 1 : 2;
+            boolean ok = k == 0 ? CLASS_ENTRY.matcher(t).matches() : ENTRY_NAME.matcher(t).matches();
+            if (ok && count[k] < MAX_TOUCH_ENTRIES && seen.add(kind + t)) {
+                count[k]++;
+                f.add(PortFacts.TOUCH, kind + t);
+            }
         }
     }
 }

@@ -309,6 +309,33 @@ four
 }
 reg T-57d watcher_reads_bounded
 
+# while the guest runs the engine's log goes to the disk every few seconds, and the kernel's messages are kept
+test_T57f() {
+  hp_phone
+  hp_engine
+  mkdir -p "$STAGE/logs"
+  printf 'one\n' > "$STAGE/session/xnuhost.log"
+  rm -f "$STAGE/bin/busybox"
+  printf '%s\n' '#!/bin/sh' "echo \"\$*\" >> \"$TD/bb_calls\"" > "$STAGE/bin/busybox"
+  chmod 755 "$STAGE/bin/busybox"
+  mkdir -p "$TW/fakebin"
+  printf '%s\n' '#!/bin/sh' 'echo "linux says this"' > "$TW/fakebin/dmesg"
+  chmod 755 "$TW/fakebin/dmesg"
+  hp_request_after 12
+  _p57=$PATH
+  PATH=$TW/fakebin:$PATH
+  export PATH
+  hp_watch 600
+  PATH=$_p57
+  assert_rc 0
+  assert_returned "a return was asked"
+  wait
+  sleep 1
+  assert_grep "$TD/bb_calls" "^fsync $STAGE/session/xnuhost.log\$" "the engine's log is synced"
+  assert_eq "linux says this" "$(cat "$STAGE/logs/kernel-session.txt" 2>/dev/null)" "the kernel's messages are kept"
+}
+reg T-57f watcher_keeps_the_logs
+
 test_T59() {
   hp_phone
   hp_engine

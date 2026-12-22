@@ -191,14 +191,11 @@ public class LogsActivity extends Activity {
     private void list(List<CrashReport.Record> recs, Set<String> unseen, long appLog, GpuCheck.Result gpu,
                       List<RunLogs.Item> running) {
         box.removeAllViews();
-        title("Logs");
-        TextView sub = text(box, "What the app kept when something went wrong, newest first, and the logs of the system that"
-                + " runs now: the guest's console and QEMU's own output, readable at any time, not only after a failure."
-                + " Nothing is sent by itself: Share and Report on GitHub show you the text first; paths inside the app are"
-                + " shortened and nothing personal is in it.", 13.5f, DIM);
+        title(getString(R.string.logs_title));
+        TextView sub = text(box, getString(R.string.logs_intro_body), 13.5f, DIM);
         sub.setPadding(0, dp(6), 0, dp(4));
         if (recs.isEmpty()) {
-            TextView none = text(box, "Nothing went wrong so far: no records.", 15, DIM);
+            TextView none = text(box, getString(R.string.logs_empty_body), 15, DIM);
             none.setPadding(dp(4), dp(22), 0, 0);
         } else {
             LinearLayout g = group(18);
@@ -209,16 +206,23 @@ public class LogsActivity extends Activity {
                 row(g, head, when + (cause.isEmpty() || r.summary().contains(cause) ? "" : "  ·  " + cause), "", v -> open(RECORD + r.id));
             }
         }
-        TextView h = text(box, "The app's own logs", 13, DIM);
+        TextView h = text(box, getString(R.string.logs_app_logs_title), 13, DIM);
         h.setTypeface(MEDIUM);
         h.setPadding(dp(18), dp(28), dp(18), dp(10));
         LinearLayout g = group(0);
-        row(g, "App log", "What the app decided and why: starts, saves, setups", appLog > 0 ? size(appLog) : "empty", v -> open(APP_LOG));
+        row(g, getString(R.string.logs_app_log_title), getString(R.string.logs_app_log_body),
+                appLog > 0 ? size(appLog) : getString(R.string.logs_app_log_empty_message), v -> open(APP_LOG));
         if (gpu != null && gpu.ran) {
-            row(g, "GPU check", gpu.summary, gpu.pass ? "passed" : "not passed", v -> open(GPU));
+            row(g, getString(R.string.logs_gpu_check_title), gpu.summary,
+                    gpu.pass ? getString(R.string.logs_gpu_check_passed_message)
+                            : getString(R.string.logs_gpu_check_failed_message), v -> open(GPU));
+        }
+        // iOS 27's own log, read from its Data store: a row only where there is a store and this build has the reader
+        if (IosLogShare.offered(this)) {
+            row(g, IosLogShare.TITLE, "From the iPhone's data, as a .zip for a GitHub issue. iOS 27 must be off.", "", v -> IosLogShare.ask(this));
         }
         if (!running.isEmpty()) {
-            TextView sh = text(box, "The system's logs", 13, DIM);
+            TextView sh = text(box, getString(R.string.logs_system_logs_title), 13, DIM);
             sh.setTypeface(MEDIUM);
             sh.setPadding(dp(18), dp(28), dp(18), dp(10));
             LinearLayout sg = group(0);
@@ -230,14 +234,14 @@ public class LogsActivity extends Activity {
             LinearLayout actions = new LinearLayout(this);
             actions.setPadding(dp(4), dp(16), 0, 0);
             box.addView(actions);
-            link(actions, "Delete all records", RED, v -> new AlertDialog.Builder(this)
-                    .setTitle("Delete all " + recs.size() + " records?")
-                    .setMessage("They cannot be shared or reported afterwards. The app's log and the GPU check stay.")
-                    .setPositiveButton("Delete all", (d, w) -> {
+            link(actions, getString(R.string.logs_delete_all_button), RED, v -> new AlertDialog.Builder(this)
+                    .setTitle(getResources().getQuantityString(R.plurals.logs_delete_all_title, recs.size(), recs.size()))
+                    .setMessage(getString(R.string.logs_delete_all_message))
+                    .setPositiveButton(getString(R.string.logs_delete_all_confirm_button), (d, w) -> {
                         CrashReport.deleteAll(this);
                         showList();
                     })
-                    .setNegativeButton("Cancel", null)
+                    .setNegativeButton(getString(R.string.common_cancel), null)
                     .show());
         }
     }
@@ -258,8 +262,8 @@ public class LogsActivity extends Activity {
 
     private void showItem() {
         box.removeAllViews();
-        title("Logs");
-        text(box, "Loading…", 14, DIM).setPadding(0, dp(12), 0, 0);
+        title(getString(R.string.logs_title));
+        text(box, getString(R.string.logs_loading_body), 14, DIM).setPadding(0, dp(12), 0, 0);
         new Thread(() -> {
             Shown s = new Shown();
             Map<String, String> pre = CrashReport.prefixes(this);
@@ -268,13 +272,15 @@ public class LogsActivity extends Activity {
                 if (s.record != null) {
                     CrashReport.seen(this, s.record.id);
                     s.title = s.record.summary();
-                    s.meta = MainActivity.nice(s.record.time) + "  ·  " + (CrashReport.GUEST.equals(s.record.kind) ? "a guest's end"
-                            : CrashReport.SETUP.equals(s.record.kind) ? "a setup that stopped" : "the app's own end");
+                    s.meta = MainActivity.nice(s.record.time) + "  ·  " + (CrashReport.GUEST.equals(s.record.kind)
+                            ? getString(R.string.logs_record_kind_guest_body)
+                            : CrashReport.SETUP.equals(s.record.kind) ? getString(R.string.logs_record_kind_setup_body)
+                            : getString(R.string.logs_record_kind_app_body));
                     s.text = CrashReport.shareText(this, s.record);
                 }
             } else if (APP_LOG.equals(item)) {
-                s.title = "App log";
-                s.meta = "Its newest part: what the app decided and why (starts, saves, setups, the helper VM).";
+                s.title = getString(R.string.logs_app_log_title);
+                s.meta = getString(R.string.logs_app_log_meta_body);
                 s.text = CrashText.scrub(CrashReport.tailText(new File(Guest.runDir(this), "app.txt"), APP_LOG_BYTES), pre);
             } else if (item.startsWith(RUN)) {
                 s.run = RunLogs.find(this, item.substring(RUN.length()));
@@ -282,13 +288,13 @@ public class LogsActivity extends Activity {
                     long len = s.run.length();
                     s.title = s.run.title;
                     s.meta = s.run.meta + "  ·  " + (len > RunLogs.VIEW_BYTES
-                            ? "the last " + RunLogs.size(RunLogs.VIEW_BYTES) + " of " + RunLogs.size(len)
+                            ? getString(R.string.logs_run_tail_body, RunLogs.size(RunLogs.VIEW_BYTES), RunLogs.size(len))
                             : RunLogs.size(len));
                     s.text = CrashText.scrub(RunLogs.tail(s.run.file, RunLogs.VIEW_BYTES, s.run.charset), pre);
                 }
             } else if (GPU.equals(item)) {
                 s.gpu = GpuCheck.last(this);
-                s.title = "GPU check";
+                s.title = getString(R.string.logs_gpu_check_title);
                 s.meta = s.gpu.summary;
                 s.text = CrashText.scrub(s.gpu.report, pre);
             }
@@ -297,7 +303,7 @@ public class LogsActivity extends Activity {
                     return;
                 }
                 if (s.title.isEmpty()) {
-                    Toast.makeText(this, "This log is gone", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, getString(R.string.logs_gone_toast), Toast.LENGTH_SHORT).show();
                     finish();
                     return;
                 }
@@ -319,14 +325,14 @@ public class LogsActivity extends Activity {
         actions.setPadding(-dp(14), dp(8), 0, dp(4));
         actionScroll.addView(actions);
         box.addView(actionScroll, new LinearLayout.LayoutParams(-1, -2));
-        link(actions, "Share", LINK, v -> {
+        link(actions, getString(R.string.logs_share_button), LINK, v -> {
             if (s.record != null) {
                 CrashReport.share(this, s.record);
             } else {
                 CrashReport.share(this, s.title, s.text);
             }
         });
-        link(actions, "Share as a file", LINK, v -> {
+        link(actions, getString(R.string.logs_share_file_button), LINK, v -> {
             if (s.record != null) {
                 new Thread(() -> {
                     String all = CrashReport.shareText(this, s.record);
@@ -344,18 +350,18 @@ public class LogsActivity extends Activity {
             }
         });
         if (s.run != null) {
-            link(actions, "Refresh", LINK, v -> showItem());     // the file goes on being written
+            link(actions, getString(R.string.logs_refresh_button), LINK, v -> showItem());     // the file goes on being written
         }
-        link(actions, "Report on GitHub", LINK, v -> report(s));
+        link(actions, getString(R.string.logs_report_button), LINK, v -> report(s));
         if (s.record != null) {
-            link(actions, "Delete", RED, v -> new AlertDialog.Builder(this)
-                    .setTitle("Delete this record?")
-                    .setMessage("It cannot be shared or reported afterwards.")
-                    .setPositiveButton("Delete", (d, w) -> {
+            link(actions, getString(R.string.logs_delete_button), RED, v -> new AlertDialog.Builder(this)
+                    .setTitle(getString(R.string.logs_delete_title))
+                    .setMessage(getString(R.string.logs_delete_message))
+                    .setPositiveButton(getString(R.string.logs_delete_button), (d, w) -> {
                         CrashReport.delete(this, s.record.id);
                         finish();
                     })
-                    .setNegativeButton("Cancel", null)
+                    .setNegativeButton(getString(R.string.common_cancel), null)
                     .show());
         }
         TextView body = text(box, s.text, 11, 0xffcfcfcf);
@@ -383,12 +389,14 @@ public class LogsActivity extends Activity {
                 // "not supported yet" is a known limit of the GPU's driver: its issue first, a new report only on purpose
                 String family = CrashText.gpuFamily(CrashText.gpuName(s.gpu.report));
                 new AlertDialog.Builder(this)
-                        .setTitle("This GPU is not supported yet")
+                        .setTitle(getString(R.string.logs_gpu_unsupported_title))
                         .setMessage(CrashText.GPU_KNOWN)
-                        .setPositiveButton(family.isEmpty() ? "See the GPU issues" : "See the " + family + " issues",
+                        .setPositiveButton(family.isEmpty()
+                                        ? getString(R.string.logs_gpu_issues_button)
+                                        : getString(R.string.logs_gpu_family_issues_button, family),
                                 (d, w) -> CrashReport.openGpuIssues(this, family))
-                        .setNeutralButton("Report anyway", (d, w) -> reportGpu(s, facts, lines))
-                        .setNegativeButton("Cancel", null)
+                        .setNeutralButton(getString(R.string.logs_report_anyway_button), (d, w) -> reportGpu(s, facts, lines))
+                        .setNegativeButton(getString(R.string.common_cancel), null)
                         .show();
                 return;
             }
@@ -398,11 +406,10 @@ public class LogsActivity extends Activity {
         String line = CrashText.telling(lines);
         if (line == null) {
             new AlertDialog.Builder(this)
-                    .setTitle("Nothing to report")
-                    .setMessage("This log holds only routine lines: no error, no stop. If something went wrong anyway, "
-                            + "describe it in words.")
-                    .setPositiveButton("Describe it", (d, w) -> CrashReport.openInWords(this, facts))
-                    .setNegativeButton("Close", null)
+                    .setTitle(getString(R.string.logs_nothing_title))
+                    .setMessage(getString(R.string.logs_nothing_message))
+                    .setPositiveButton(getString(R.string.logs_describe_button), (d, w) -> CrashReport.openInWords(this, facts))
+                    .setNegativeButton(getString(R.string.common_close), null)
                     .show();
             return;
         }

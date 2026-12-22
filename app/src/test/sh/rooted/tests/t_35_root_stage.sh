@@ -14,7 +14,7 @@ _timed_root() {
 # every verb with arguments that pass the shape checks (put gets its script on standard input)
 _all_verbs() {
   printf '%s\n' "status" "setup" "logs" "return" "logfile session 0 100" "preflight bin/xnuhost 1 full" \
-    "start 100 1 bin/xnuhost 1 full 600" "put asoft_session.sh $_sz $_sum"
+    "start 100 1 bin/xnuhost 1 full 600" "put asoft_session.sh $_sz $_sum" "remove"
 }
 
 test_S01() {

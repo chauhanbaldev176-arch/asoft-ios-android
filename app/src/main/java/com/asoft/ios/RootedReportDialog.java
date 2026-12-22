@@ -134,6 +134,15 @@ final class RootedReportDialog {
                     if (then != null) {
                         then.run();
                     }
+                    if (in.port != null && in.port.auto) {
+                        // the next step of the same flow: the facts a maintainer needs to write a real port
+                        new AlertDialog.Builder(a)
+                                .setTitle(PortStatusReport.ASK_PORT_TITLE)
+                                .setMessage(PortStatusReport.ASK_PORT_TEXT)
+                                .setPositiveButton(PortStatusReport.ASK_PORT_YES, (d2, w2) -> PortRequestFlow.forNewPort(a))
+                                .setNegativeButton(PortStatusReport.ASK_LATER, null)
+                                .show();
+                    }
                 })
                 .setNegativeButton("Back", (d, w) -> form())
                 .show();

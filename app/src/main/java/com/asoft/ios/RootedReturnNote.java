@@ -40,7 +40,8 @@ final class RootedReturnNote {
 
     /** Right before a start: a session is unaccounted for from now on, and the phone's next start is looked at. */
     static void armed(Context c) {
-        new RootedPrefs(c).sessionStarted(bootCount(c), System.currentTimeMillis() / 1000);
+        PortFile port = RootedDevice.portOf(RootedDevice.here());
+        new RootedPrefs(c).sessionStarted(bootCount(c), System.currentTimeMillis() / 1000, port != null && port.auto);
         boot(c, true);
     }
 

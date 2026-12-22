@@ -17,6 +17,20 @@ public class OwnAnswerTest {
     }
 
     @Test
+    public void noRoomShowsTheShortfallWhenBothAmountsRoundToTheSameGb() {
+        // #1216 reports 26.5 GB in both places, not the exact byte counts.
+        String message = OwnAnswer.noRoom(26_479_999_999L, 26_500_000_000L);
+        assertEquals("Not enough room: free at least 21 MB more, then tap Resume.", message);
+        assertTrue(OwnAnswer.is(message));
+    }
+
+    @Test
+    public void aShortfallOfOneByteNeverSaysToFreeZeroMb() {
+        assertEquals("Not enough room: free at least 1 MB more, then tap Resume.",
+                OwnAnswer.noRoom(26_499_999_999L, 26_500_000_000L));
+    }
+
+    @Test
     public void noRoomIsOwnAnswerWhateverTheNumbers() {
         assertTrue(OwnAnswer.is(OwnAnswer.noRoom(2_300_000_000L, 6_500_000_000L)));
         assertTrue(OwnAnswer.is(OwnAnswer.noRoom(0L, 6_500_000_000L)));
@@ -40,8 +54,11 @@ public class OwnAnswerTest {
 
     @Test
     public void theIos26StepRoomMessageIsOwnAnswerToo() {
-        // PhoneSetup26's check before a step starts the same way
-        assertTrue(OwnAnswer.is("Not enough room: 1.2 GB free, the next step needs about 3.5 GB. Free some space, then tap Resume."));
+        String message = OwnAnswer.noRoomForStep(1_200_000_000L, 3_500_000_000L);
+        assertEquals("Not enough room: 1.2 GB free, the next step needs about 3.5 GB. Free some space, then tap Resume.", message);
+        assertTrue(OwnAnswer.is(message));
+        assertEquals("Not enough room: free at least 21 MB more, then tap Resume.",
+                OwnAnswer.noRoomForStep(3_479_999_999L, 3_500_000_000L));
     }
 
     @Test

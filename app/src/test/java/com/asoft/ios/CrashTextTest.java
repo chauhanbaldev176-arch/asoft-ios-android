@@ -247,6 +247,32 @@ public class CrashTextTest {
     }
 
     @Test
+    public void scrubKeepsTheAppsOwnVersionName() {
+        CrashText.setAppVersionName("0.1.9.1");
+        try {
+            assertEquals("0.1.9.1", CrashText.scrub("0.1.9.1", null));
+            assertEquals("0.1.9.1 (12)", CrashText.scrub("0.1.9.1 (12)", null));
+            assertEquals("app 0.1.9.1 crashed", CrashText.scrub("app 0.1.9.1 crashed", null));
+            assertEquals("ASoftware-iOS-Android-0.1.9.1.apk", CrashText.scrub("ASoftware-iOS-Android-0.1.9.1.apk", null));
+            // a real address next to the version still goes
+            assertEquals("0.1.9.1 (12) dns <ip> and <ip>, 0.1.9.1",
+                    CrashText.scrub("0.1.9.1 (12) dns 192.168.1.20 and 8.8.8.8, 0.1.9.1", null));
+            assertEquals("<ip>", CrashText.scrub("1.2.3.4", null));
+            assertEquals("<ip>", CrashText.scrub("0.1.9.2", null));
+            // the old kept cases hold
+            assertEquals("127.0.0.1 10.0.2.15 0.0.0.0", CrashText.scrub("127.0.0.1 10.0.2.15 0.0.0.0", null));
+            // a "-dev" build's name keeps its numbers
+            CrashText.setAppVersionName("0.1.9.1-dev");
+            assertEquals("0.1.9.1-dev (12) <ip>", CrashText.scrub("0.1.9.1-dev (12) 8.8.8.8", null));
+            // a name that is no four numbers keeps nothing extra
+            CrashText.setAppVersionName("0.2");
+            assertEquals("<ip>", CrashText.scrub("0.1.9.1", null));
+        } finally {
+            CrashText.setAppVersionName("");
+        }
+    }
+
+    @Test
     public void issueUrlEncodesSpacesAndNewlines() {
         String u = CrashText.issueUrl("o/r", "a b", "x\ny+z");
         assertEquals("https://github.com/o/r/issues/new?title=a%20b&body=x%0Ay%2Bz", u);
@@ -555,6 +581,19 @@ public class CrashTextTest {
     }
 
     @Test
+    public void graphicsStopSaysALostDeviceIsAFaultNotAMissingFeature() {
+        // A#892: an SM6475's Adreno faulted during iOS 26's second boot
+        String tail = "reims-vgpu: the Vulkan driver lost the device: ../mesa-src/src/freedreno/vulkan/tu_knl_kgsl.cc:2167: GPU"
+                + " faulted or hung (VK_ERROR_DEVICE_LOST)\nreims-vgpu: fatal: platform call newTextureWithDescriptor:offset:: the"
+                + " Vulkan runtime refused it: the Vulkan device was lost\n";
+        String text = CrashText.graphicsStop(tail, "");
+        assertTrue(text, text.startsWith("the phone's GPU faulted or hung while iOS was drawing"));
+        assertTrue(CrashText.deviceLost(tail));
+        // the driver's own line alone is not the engine's end
+        assertFalse(CrashText.deviceLost("reims-vgpu: the Vulkan driver lost the device: GPU faulted or hung (VK_ERROR_DEVICE_LOST)\n"));
+    }
+
+    @Test
     public void singleOverLongNotableLineIsShortenedNotDropped() {
         String longWarn = "reims[warn] " + "a very long warning that goes on and on ".repeat(60);
         List<String> err = new ArrayList<>();
@@ -797,17 +836,29 @@ public class CrashTextTest {
     public void logTitleComesFromTheLastStopOrHoldLine() {
         List<String> log = Arrays.asList(
                 "11-13 17:13:22 setup: payload 0%: The kernel",
-                "11-13 17:14:05 setup stopped: Not enough room: 1.4 GB free, about 26.5 GB needed",
+                "11-13 17:14:05 setup stopped: java.io.IOException: QEMU ended during DataMigration",
                 "11-13 17:40:00 setup: disk 40%: copying iOS",
                 "11-13 18:19:12 helper build-root: held (the phone is hot)",
                 "11-13 18:20:00 update check: nothing newer than 0.1.5");
         assertEquals("helper build-root: held (the phone is hot)", CrashText.telling(log));
         assertEquals("Helper build-root: held (the phone is hot)", CrashText.logTitle(CrashText.telling(log)));
         // an earlier stop counts when nothing later does
-        assertEquals("setup stopped: Not enough room: 1.4 GB free, about 26.5 GB needed", CrashText.telling(log.subList(0, 3)));
-        assertEquals("Setup stopped: Not enough room: 1.4 GB free, about 26.5 GB needed",
+        assertEquals("setup stopped: java.io.IOException: QEMU ended during DataMigration", CrashText.telling(log.subList(0, 3)));
+        assertEquals("Setup stopped: java.io.IOException: QEMU ended during DataMigration",
                 CrashText.logTitle(CrashText.telling(log.subList(0, 3))));
         assertTrue(CrashText.logTitle(CrashText.telling(Arrays.asList("11-13 18:00:00 app crash: " + "x".repeat(300)))).length() <= 100);
+    }
+
+    @Test
+    public void insufficientStorageDoesNotBecomeAnIssueFromLogs() {
+        assertNull(CrashText.telling(Collections.singletonList("12-18 22:47:08 setup stopped: java.io.IOException: "
+                + "Not enough room: 24.1 GB free, about 26.5 GB needed. Free some space, then tap Resume.")));
+    }
+
+    @Test
+    public void pickingTheWrongImportDoesNotBecomeAnIssueFromLogs() {
+        assertNull(CrashText.telling(Collections.singletonList("12-19 00:04:00 import stopped: java.io.IOException: "
+                + "not a setup file (the first block is no tar header: its checksum is wrong)")));
     }
 
     @Test
@@ -826,6 +877,25 @@ public class CrashTextTest {
         for (String r : routine) {
             assertNull(r, CrashText.telling(Arrays.asList("11-23 10:00:00 " + r)));
             assertEquals(r, stop, CrashText.telling(Arrays.asList("11-23 09:00:00 " + stop, "11-23 10:00:00 " + r)));
+        }
+    }
+
+    @Test
+    public void routineSetupWaitsAndResumesDoNotBecomeIssueTitles() {
+        String[] transitions = {
+            "setup: shared:fetch stopped for no Wi-Fi (Download on Wi-Fi only is on) (no error), going on",
+            "setup: ipsw stopped for Pause (no error), going on",
+            "setup: ipsw stopped for no network (no error), going on",
+            "helper run: held (paused)",
+            "helper build-root: goes on after 70 s held",
+            "setup26: decrypt goes on after 70 s held",
+            "setup-hosted: goes on after 70 s held",
+        };
+        String failure = "setup stopped: java.io.IOException: the IPSW download failed";
+        for (String transition : transitions) {
+            String logLine = "12-17 03:32:07 " + transition;
+            assertNull(transition, CrashText.telling(Collections.singletonList(logLine)));
+            assertEquals(transition, failure, CrashText.telling(Arrays.asList("12-17 03:31:00 " + failure, logLine)));
         }
     }
 
@@ -861,8 +931,8 @@ public class CrashTextTest {
                 clean,
                 "11-22 09:15:41 update check: nothing newer than 0.1.7")));
         // an earlier real stop is what is reported, not the statistics after it
-        assertEquals("setup stopped: Not enough room: 1.4 GB free, about 26.5 GB needed", CrashText.telling(Arrays.asList(
-                "11-22 09:00:00 setup stopped: Not enough room: 1.4 GB free, about 26.5 GB needed",
+        assertEquals("setup stopped: disk.qcow2 is not a qcow2 image", CrashText.telling(Arrays.asList(
+                "11-22 09:00:00 setup stopped: disk.qcow2 is not a qcow2 image",
                 clean)));
         // other devices and bigger numbers are the same line
         assertNull(CrashText.telling(Arrays.asList(
@@ -1033,5 +1103,117 @@ public class CrashTextTest {
         assertFalse(CrashText.PACKED_SUMMARY.contains(CrashText.LOG_PREFIX));
         assertTrue(CrashText.PACKED_SUMMARY.contains("asoft-log-1"));
         assertEquals(null, CrashText.packLogs(Arrays.asList(new CrashText.Block("a", new ArrayList<String>(), 1)), 100));
+    }
+
+    // -- the xnuhost log of an app-exit record: lines picked by content, then the newest
+
+    /** A run that lived seconds: 69 lines, as the S22 Ultra reports had them (the engine's start first, the stop near the end). */
+    private static List<String> shortRunLog() {
+        List<String> l = new ArrayList<>();
+        l.add("[ 7094.980] xnuhost I xnuhost: session ABI 1, mode overlay, pid 20114");
+        l.add("[ 7094.981] xnuhost I life line: the app's process is gone: shutting the guest down (storage synced), at the latest after 20 s the process ends");
+        for (int i = 0; i < 28; i++) {
+            l.add("[ 7095." + (100 + i) + "] xnuhost I ram: setup line " + i);
+        }
+        l.add("[ 7095.200] xnuhost E data: a made-up error line");
+        for (int i = 0; i < 20; i++) {
+            l.add("[ 7095." + (210 + i) + "] xnuhost I trust caches: line " + i);
+        }
+        StringBuilder args = new StringBuilder();
+        for (int i = 0; i < 60; i++) {
+            args.append(" boot-arg").append(i).append("=1");
+        }
+        l.add("[ 7095.338] xnuhost I placed: entry 0x2003dd0488, boot_args 0x2005960000, boot-args \"" + args + "\"");
+        l.add("[ 7095.343] xnuhost I stopping: the app's process is gone (life line) (reason 0, code 0)");
+        for (int i = 0; i < 15; i++) {
+            l.add("[ 7095.35" + i % 10 + "] xnuhost I cpu" + i + ": never started");
+        }
+        l.add("[ 7095.408] xnuhost I exit 0");
+        assertEquals(69, l.size());
+        return l;
+    }
+
+    @Test
+    public void aPackedBlockKeepsTheEnginesMarkersAndErrorsOfTheLinesItCuts() {
+        List<String> log = shortRunLog();
+        List<String> kept = CrashText.packKept(log.subList(0, 35));
+        assertEquals(3, kept.size());
+        assertTrue(kept.get(0), kept.get(0).contains("session ABI"));
+        assertTrue(kept.get(1), kept.get(1).contains("life line:"));
+        assertTrue(kept.get(2), kept.get(2).contains("xnuhost E data"));
+        // the long "placed:" line stays, cut
+        List<String> all = CrashText.packKept(log);
+        String placed = null;
+        for (String k : all) {
+            if (k.contains("placed:")) {
+                placed = k;
+            }
+        }
+        assertTrue(placed, placed != null && placed.length() == CrashText.HEAD_LINE && placed.endsWith("…"));
+        // order as in the log, and no line of a QEMU guest's kind is picked
+        assertTrue(CrashText.packKept(Arrays.asList("reims[info] a line", "qemu: another")).isEmpty());
+        assertEquals(Arrays.asList("reims-vgpu: fatal: x"), CrashText.packKept(Arrays.asList("a", "reims-vgpu: fatal: x", "b")));
+    }
+
+    @Test
+    public void theCapsHoldWhenTheLogIsFullOfThem() {
+        List<String> flood = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            flood.add("[ 1.00" + i + "] xnuhost I xnuhost: session ABI " + i);
+            flood.add("[ 2.00" + i + "] xnuhost E drm2kgsl: error " + i);
+        }
+        List<String> kept = CrashText.packKept(flood);
+        assertEquals(CrashText.PACK_MARKERS + CrashText.PACK_ERRORS, kept.size());
+        assertTrue(kept.get(kept.size() - 1), kept.get(kept.size() - 1).contains("error 39"));
+    }
+
+    @Test
+    public void thePackedBlockOfAShortRunHasTheStartAndTheLifeLineLineWithTheNewest() {
+        List<String> log = shortRunLog();
+        List<CrashText.Block> blocks = CrashText.hostedBlocks(log, Collections.<String>emptyList());
+        CrashText.Packed p = CrashText.packLogs(blocks, 700);
+        assertTrue(p != null);
+        List<String> u = p.unpacked();
+        String all = String.join("\n", u);
+        assertTrue(all, all.contains("session ABI 1"));
+        assertTrue(all, all.contains("life line: the app's process is gone"));
+        assertTrue(all, all.contains("xnuhost I exit 0"));
+        assertTrue(all, all.contains("stopping: the app's process is gone (life line)"));
+        assertFalse(all, all.contains("setup line 3"));
+    }
+
+    @Test
+    public void headLinesAreCutAndTheTailIsNot() {
+        String longLine = "[ 1.0] xnuhost I placed: " + "x".repeat(400);
+        List<String> ev = Arrays.asList("--- xnuhost key lines before the last 40 lines ---", longLine, "--- the last 2 lines ---", longLine, "b");
+        List<String> cut = CrashText.cutHead(ev);
+        assertEquals(CrashText.HEAD_LINE, cut.get(1).length());
+        assertEquals(ev.get(0), cut.get(0));
+        assertEquals(longLine, cut.get(3));
+    }
+
+    @Test
+    public void theNewCellsStayInsideTheLinkAndCostFewCharacters() {
+        List<String> log = shortRunLog();
+        List<String> app = Arrays.asList("12-11 03:18:01 hosted: child process limit: MONITOR_OFF (off)",
+                "12-11 03:18:01 hosted: start: --session-abi 1 --mode overlay | app clock 7095.1 s",
+                "(at the next start) app exit during an iOS 27 run: pid 4821 (Android kept no exit reason for it)");
+        LinkedHashMap<String, String> facts = phoneFacts();
+        String plain = CrashText.fitBodyPacked(REPO, TITLE_552, facts, "The app was closed", "Android did not say why",
+                CrashText.hostedBlocks(log, app), ReportPack.MAX_SIGN_IN);
+        LinkedHashMap<String, String> more = new LinkedHashMap<>(facts);
+        more.put("Process end", "Android's framework restarted, the phone did not (boot id: same; zygote pid: 600 -> 4410)");
+        more.put("Exit info", "0 entries, none for pid 4821, asked twice, 2 s apart");
+        more.put("Last sign of life", "4 s after the run began (app clock 7098.4 s, the clock of xnuhost's log), 52 s before this process started");
+        String with = CrashText.fitBodyPacked(REPO, TITLE_552, more, "The app was closed", "Android did not say why",
+                CrashText.hostedBlocks(log, app), ReportPack.MAX_SIGN_IN);
+        assertTrue(signIn(with) + " > " + ReportPack.MAX_SIGN_IN, signIn(with) <= ReportPack.MAX_SIGN_IN);
+        // the cells themselves, as the link carries them (a table row each), a few hundred characters
+        String cells = CrashText.issueUrl(REPO, TITLE_552, text(CrashText.body(more, "w", "c", Collections.<CrashText.Block>emptyList(), false)))
+                + "";
+        String none = CrashText.issueUrl(REPO, TITLE_552, text(CrashText.body(facts, "w", "c", Collections.<CrashText.Block>emptyList(), false)));
+        int cost = ReportPack.signInLength(cells) - ReportPack.signInLength(none);
+        assertTrue("the three cells cost " + cost, cost > 0 && cost < 900);
+        assertTrue(with, with.contains("Process end"));
     }
 }

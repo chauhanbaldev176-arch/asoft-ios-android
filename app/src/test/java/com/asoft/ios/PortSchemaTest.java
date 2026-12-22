@@ -123,9 +123,73 @@ public class PortSchemaTest {
         assertProblem(PortFiles.s25With("width  = 1440", "width  = \"1440\""), "[panel] width is a whole number");
         assertProblem(PortFiles.s25With("device       = \"pa3q\"", "device       = 5"), "[match] device is a string");
         assertProblem(PortFiles.s25With("model_prefix = [\"SM-S938\"]", "model_prefix = \"SM-S938\""), "[match] model_prefix is a list");
-        assertProblem(PortFiles.s25With("format     = 1", "format     = 2"), "[port] format: 2 is not one of 1");
+        assertProblem(PortFiles.s25With("format     = 1", "format     = 3"), "[port] format: 3 is not one of 1, 2");
         assertProblem(PortFiles.s25With("scale  = 3", "scale  = 0"), "at least 1 is needed");
         assertProblem(PortFiles.s25With("hz     = 120", "hz     = 1200"), "at most 240 is allowed");
+    }
+
+    // ---- formats 1 and 2 ----
+
+    private static final String SKIN_ZONES = "[thermal]\nzone_skin = [\"quiet_therm\", \"skin-\"]\n";
+
+    @Test
+    public void everyPortThatExistsIsFormat1AndItsConfSaysSo() throws IOException {
+        for (Map.Entry<String, String> f : PortFiles.devices().entrySet()) {
+            PortFile.Result r = read(f.getKey(), f.getValue());
+            assertTrue(f.getKey(), f.getValue().contains("format     = 1\n") || f.getValue().contains("format = 1\n"));
+            assertEquals(f.getKey(), "1", r.port.conf.get("port.format"));
+            assertEquals(f.getKey(), "", r.port.conf.get("thermal.zone_skin"));
+        }
+        PortSchema schema = PortSchema.parse(PortFiles.schema());
+        assertEquals("the highest format the code reads is the highest the schema allows", java.util.Arrays.asList(1L, (long) PortSchema.FORMAT),
+                schema.fields.get("port").get("format").values);
+        assertEquals(java.util.Arrays.asList(1L, (long) PortSchema.FORMAT), schema.fields.get("layer").get("format").values);
+        assertEquals(1, schema.fields.get("thermal").get("zone_cpu").since);
+        assertEquals(2, schema.fields.get("thermal").get("zone_skin").since);
+    }
+
+    @Test
+    public void aKeyOfFormat2NeedsAFileThatSaysFormat2() throws IOException {
+        // the same file: refused as format 1, read as format 2
+        assertProblem(PortFiles.s25With("[thermal]\n", SKIN_ZONES), "[thermal] zone_skin is a key of format 2 and the file says format 1");
+        PortFile.Result two = read(S25_PATH, PortFiles.s25With("format     = 1", "format     = 2").replace("[thermal]\n", SKIN_ZONES));
+        assertEquals(two.problems.toString(), 0, two.problems.size());
+        assertEquals("2", two.port.conf.get("port.format"));
+        assertEquals("quiet_therm,skin-", two.port.conf.get("thermal.zone_skin"));
+        // a format 2 file that does not use the key is still format 2 (the file says so, and the conf with it)
+        PortFile.Result plain = read(S25_PATH, PortFiles.s25With("format     = 1", "format     = 2"));
+        assertEquals(plain.problems.toString(), 0, plain.problems.size());
+        assertEquals("2", plain.port.conf.get("port.format"));
+        assertEquals("", plain.port.conf.get("thermal.zone_skin"));
+        // the key has the shape of the other zone lists
+        assertProblem(PortFiles.s25With("format     = 1", "format     = 2").replace("[thermal]\n", "[thermal]\nzone_skin = [\"Skin\"]\n"),
+                "does not have the shape");
+        assertProblem(PortFiles.s25With("format     = 1", "format     = 2").replace("[thermal]\n",
+                "[thermal]\nzone_skin = [\"a1\", \"a2\", \"a3\", \"a4\", \"a5\", \"a6\", \"a7\"]\n"), "at most 6 are allowed");
+    }
+
+    @Test
+    public void aLayerOfFormat2NeedsAPortOfFormat2() throws IOException {
+        PortSchema schema = PortSchema.parse(PortFiles.schema());
+        Map<String, PortLayer> layers = new java.util.TreeMap<>(PortFiles.readLayers(schema));
+        String layerText = "[layer]\nformat = 2\nkind = \"gpu\"\nabout = \"a layer made for a test of format 2\"\n\n[thermal]\nzone_skin = [\"skin-\"]\n";
+        PortLayer.Result lr = PortLayer.parse("gpu/test/rom.toml", layerText, schema);
+        assertEquals(lr.problems.toString(), 0, lr.problems.size());
+        assertEquals(2, lr.layer.format);
+        layers.put(lr.layer.id, lr.layer);
+        String uses = "uses       = [\"vendor/samsung-oneui/rom\", \"soc/qcom/_family\"]";
+        String withGpu = PortFiles.s25With(uses, "uses       = [\"vendor/samsung-oneui/rom\", \"soc/qcom/_family\", \"gpu/test/rom\"]");
+        PortFile.Result one = PortFile.parse(S25_PATH, withGpu, schema, layers);
+        assertNull(one.port);
+        assertTrue(one.problems.toString(), one.problems.toString().contains("a layer of format 2, so [port] format must be 2 too"));
+        PortFile.Result two = PortFile.parse(S25_PATH, withGpu.replace("format     = 1", "format     = 2"), schema, layers);
+        assertEquals(two.problems.toString(), 0, two.problems.size());
+        assertEquals("2", two.port.conf.get("port.format"));
+        assertEquals("skin-", two.port.conf.get("thermal.zone_skin"));
+        // the key in a layer that says format 1 is refused as in a port
+        PortLayer.Result bad = PortLayer.parse("gpu/test/rom.toml", layerText.replace("format = 2", "format = 1"), schema);
+        assertNull(bad.layer);
+        assertTrue(bad.problems.toString(), bad.problems.toString().contains("zone_skin is a key of format 2 and the file says format 1"));
     }
 
     @Test

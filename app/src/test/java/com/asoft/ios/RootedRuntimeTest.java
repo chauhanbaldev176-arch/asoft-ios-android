@@ -155,9 +155,9 @@ public class RootedRuntimeTest {
         assertFalse(RootedRuntime.listImage(true, true, now, now));
         // lists present, a stamp kept earlier differs: the image was made again
         assertTrue(RootedRuntime.listImage(true, true, "1234:98", now));
-        // lists present, no stamp ever kept: not forced
-        assertFalse(RootedRuntime.listImage(true, true, "", now));
-        assertFalse(RootedRuntime.listImage(true, true, null, now));
+        // lists present, no stamp ever kept (a stage that outlived the app): forced, the lists are of an image this install never saw
+        assertTrue(RootedRuntime.listImage(true, true, "", now));
+        assertTrue(RootedRuntime.listImage(true, true, null, now));
         // an old stage that does not say: not run
         assertFalse(RootedRuntime.listImage(false, false, "x", now));
     }

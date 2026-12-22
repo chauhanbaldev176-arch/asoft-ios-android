@@ -47,6 +47,8 @@ final class PortFile {
     final List<String> reviewed;
     /** What the rooted mode's engine and scripts read about this phone: the resolved values of every key, flat. */
     final PortConf conf;
+    /** True for a port the app made up in memory from the phone itself (MadePort); false for every port that is a file. */
+    final boolean auto;
 
     /** The result of reading one file: the port, or what is wrong with it. */
     static final class Result {
@@ -60,8 +62,9 @@ final class PortFile {
     }
 
     private PortFile(String path, Map<String, Map<String, Object>> t, List<String> uses, List<String> reviewed, PortConf conf,
-            long fetchedAt) {
+            long fetchedAt, boolean auto) {
         this.path = path;
+        this.auto = auto;
         this.fetchedAt = fetchedAt;
         this.uses = Collections.unmodifiableList(uses);
         this.reviewed = Collections.unmodifiableList(reviewed);
@@ -141,6 +144,19 @@ final class PortFile {
 
     /** As above for a file the app read from GitHub at @fetchedAt (epoch milliseconds, above 0); 0 is a file that came with the app. */
     static Result parse(String path, String text, PortSchema schema, Map<String, PortLayer> layers, long fetchedAt) {
+        return parse(path, text, schema, layers, fetchedAt, false);
+    }
+
+    /**
+     * Reads the text of a port the app made up (MadePort) as the file at @path ("device/auto/&lt;device&gt;/port.toml"): the
+     * same checks as for a file, and the result is marked {@link #auto}.
+     */
+    static Result parseMadeUp(String path, String text, PortSchema schema, Map<String, PortLayer> layers) {
+        return parse(path, text, schema, layers, 0, true);
+    }
+
+    private static Result parse(String path, String text, PortSchema schema, Map<String, PortLayer> layers, long fetchedAt,
+            boolean auto) {
         List<String> bad = new ArrayList<>();
         PortToml.Doc doc;
         try {
@@ -189,6 +205,11 @@ final class PortFile {
                 bad.add("[port] uses two layers of the kind " + l.kind);
                 continue;
             }
+            if (l.format > PortSchema.formatOf(doc, PortSchema.Kind.DEVICE)) {
+                // a build that reads only the lower format would read this file's layer as its own older one: half of it
+                bad.add("[port] uses " + id + ", a layer of format " + l.format + ", so [port] format must be " + l.format + " too");
+                continue;
+            }
             kinds.add(l.kind);
             used.add(l);
         }
@@ -199,7 +220,7 @@ final class PortFile {
         if (conf == null) {
             return new Result(null, bad);
         }
-        return new Result(new PortFile(path, doc.tables, uses, reviewed, conf, fetchedAt), bad);
+        return new Result(new PortFile(path, doc.tables, uses, reviewed, conf, fetchedAt, auto), bad);
     }
 
     private static List<String> strings(Object o) {

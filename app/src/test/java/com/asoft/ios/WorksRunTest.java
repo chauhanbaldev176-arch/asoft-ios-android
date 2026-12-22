@@ -114,6 +114,8 @@ public class WorksRunTest {
         assertNotNull(b);
         assertEquals("ios27", b.guest);
         assertEquals("MONITOR_OFF", b.limit);
+        assertEquals(WorksRun.ROOTLESS, r.mode);
+        assertEquals(WorksRun.ROOTLESS, b.mode);
         assertEquals(65, b.coldS);
         assertTrue(b.good("0.1.8"));
     }
@@ -136,5 +138,64 @@ public class WorksRunTest {
         assertNull(WorksRun.fromJson("[1,2]"));
         assertNull(WorksRun.fromJson("{}"));
         assertNull(WorksRun.fromJson(json + "x"));
+    }
+
+    private static RootedReturn.Run session(long start, long ready, long end) {
+        return new RootedReturn.Run(start, ready, end);
+    }
+
+    @Test
+    public void aRootedSessionThatDrewAndRanLongEnoughCounts() {
+        WorksRun r = WorksRun.rooted("0.1.9.3", session(1_000_000, 1_000_072, 1_000_000 + WorksRun.GOOD_ALIVE_S));
+        assertNotNull(r);
+        assertEquals("ios27", r.guest);
+        assertEquals(WorksRun.ROOTED, r.mode);
+        assertEquals(72, r.firstFrameS);
+        assertEquals(72, r.coldS);
+        assertEquals(WorksRun.GOOD_ALIVE_S, r.aliveS);
+        // what the session did not record stays unknown
+        assertEquals(0, r.ramMiB);
+        assertEquals("", r.screen);
+        assertEquals(-1, r.thermalMax);
+        assertEquals(-1, r.lowestAvailMb);
+        assertEquals("", r.limit);
+        assertEquals(-1, r.fps, 0);
+        assertFalse(r.resumed);
+        assertTrue(r.good("0.1.9.3"));
+        assertFalse(r.good("0.1.9.4"));
+        WorksRun b = WorksRun.fromJson(r.toJson());
+        assertNotNull(b);
+        assertEquals(WorksRun.ROOTED, b.mode);
+    }
+
+    @Test
+    public void aRootedSessionThatDoesNotCountLeavesNothing() {
+        // a first picture, but not alive long enough
+        assertNull(WorksRun.rooted("1", session(1000, 1072, 1000 + WorksRun.GOOD_ALIVE_S - 1)));
+        // long enough, but iOS drew nothing
+        assertNull(WorksRun.rooted("1", session(1000, 0, 1000 + 3600)));
+        // numbers that cannot be read as a run
+        assertNull(WorksRun.rooted("1", null));
+        assertNull(WorksRun.rooted("1", session(0, 0, 5000)));
+        assertNull(WorksRun.rooted("1", session(2000, 1000, 5000)));      // first picture before the start
+        assertNull(WorksRun.rooted("1", session(1000, 9000, 5000)));      // first picture after the end
+        assertNull(WorksRun.rooted("1", session(5000, 6000, 4000)));      // end before the start
+        assertNull(WorksRun.rooted("1", session(1000, 1072, 1000 + 31L * 24 * 3600)));   // a clock gone wrong
+    }
+
+    @Test
+    public void aRootedSessionReplacesTheKeptRunUnlessThatIsNewerAndGood() {
+        WorksRun good = WorksRun.hosted("1", 70, 700, 4096, "", 1, 1000, "IN_FORCE");
+        // nothing kept, or a kept run of another version or one that crashed: the session's run is kept
+        assertTrue(WorksRun.rootedReplaces(null, 0, "1", 5000));
+        assertTrue(WorksRun.rootedReplaces(good, 9000, "2", 5000));
+        WorksRun crashed = WorksRun.hosted("1", 70, 700, 4096, "", 1, 1000, "IN_FORCE");
+        crashed.crashed = true;
+        assertTrue(WorksRun.rootedReplaces(crashed, 9000, "1", 5000));
+        // a good run written before the session ended is an older run: the session's takes its place
+        assertTrue(WorksRun.rootedReplaces(good, 4999, "1", 5000));
+        // a good run written after it (a rootless run since, or this session kept already) stays
+        assertFalse(WorksRun.rootedReplaces(good, 5000, "1", 5000));
+        assertFalse(WorksRun.rootedReplaces(good, 9000, "1", 5000));
     }
 }

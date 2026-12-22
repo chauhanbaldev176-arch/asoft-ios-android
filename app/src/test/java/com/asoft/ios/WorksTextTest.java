@@ -13,6 +13,17 @@ import org.junit.Test;
 public class WorksTextTest {
     private static final String REPO = "alpersamur3/asoft-ios-android";
 
+    @Test
+    public void theTitleNamesThePhoneAsMakerAndModelAndTheModelIsWhatFollowsTheMaker() {
+        assertEquals("Samsung SM-S928B", WorksText.phoneName("samsung", "SM-S928B"));
+        assertEquals("OPPO OPD2402", WorksText.phoneName("OPPO", "OPD2402"));
+        String title = WorksText.title(WorksText.phoneName("motorola", "razr plus 2023"), "SM8475", "Turnip Adreno (TM) 725", "ios27");
+        assertEquals("Works: Motorola razr plus 2023 (SM8475, Turnip Adreno (TM) 725): iOS 27", title);
+        // what follows the maker in the title is the model the list's phones carry (the phone's own Build.MODEL)
+        String model = title.substring("Works: Motorola ".length(), title.indexOf(" (SM8475"));
+        assertEquals(TestedPhones.modelKey("razr plus 2023"), TestedPhones.modelKey(model));
+    }
+
     private static WorksText.In in() {
         WorksText.In in = new WorksText.In();
         in.guest = "ios26";
@@ -158,7 +169,7 @@ public class WorksTextTest {
         assertTrue(body.contains("\nEngine check: ran, exit 0, page 4096, VA 39 bits, PAC yes, exec memfd yes, seccomp yes,"
                 + " max_map_count 0, verdict ok\n"));
         assertTrue(body.contains("\nChild process limit: lifted through adb\n"));
-        assertTrue(body.contains("\nGuest: iOS 27 (xnuhost), 4096 MiB RAM, screen Full\n"));
+        assertTrue(body.contains("\nGuest: iOS 27 (xnuhost), 4096 MiB RAM, screen Full\nMode: without root\n"));
         assertTrue(body.contains("\nSetup: 44 min in total (Download iOS 27 40 min, Make the kernel 4 min)\n"));
         assertTrue(body.contains("\nBoot: iOS drew its first picture 1 min 12 s after xnuhost started\n"));
         assertTrue(body.contains("\nThermal: 2 (moderate) at the highest during the run\n"));
@@ -185,6 +196,26 @@ public class WorksTextTest {
         assertTrue(body.contains("\nEngine check: not kept\n"));
         assertTrue(body.contains("\nChild process limit: unknown\n"));
         assertFalse(body.contains("Setup:"));
+    }
+
+    @Test
+    public void ios27SaysWhichModeItRan() {
+        WorksText.In i = in27();
+        assertTrue(WorksText.facts(i).contains("Mode: without root"));
+        i.run = WorksRun.hosted("0.1.6", 72, 725, 4096, "Full", 2, 1300, "LIFTED", WorksRun.ROOTED);
+        assertTrue(WorksText.facts(i).contains("Mode: rooted"));
+        assertFalse(WorksText.facts(i).contains("Mode: without root"));
+        // a file that did not keep the mode says so; it is not guessed
+        i.run.mode = "";
+        assertTrue(WorksText.facts(i).contains("Mode: unknown"));
+        // iOS 16 / iOS 26 / watchOS reports have no such line
+        for (String g : new String[] {"ios16", "ios26", "watch"}) {
+            WorksText.In o = in();
+            o.guest = g;
+            for (String l : WorksText.facts(o)) {
+                assertFalse(l, l.startsWith("Mode:"));
+            }
+        }
     }
 
     @Test
@@ -279,5 +310,23 @@ public class WorksTextTest {
         assertEquals(2, k.stepsS.size());
         assertNull(SetupTimes.fromJson("{\"steps\":[]}"));
         assertNull(SetupTimes.fromJson("nope"));
+    }
+
+    @Test
+    public void ios27RootedRecordSaysOnlyWhatARootedSessionKnows() {
+        WorksText.In i = in27();
+        i.run = WorksRun.rooted("0.1.6", new RootedReturn.Run(1_000_000, 1_000_072, 1_000_725));
+        assertNotNull(i.run);
+        String body = WorksText.body(WorksText.facts(i));
+        assertTrue(body.contains("\nGuest: iOS 27 (xnuhost)\nMode: rooted\n"));
+        assertTrue(body.contains("\nBoot: iOS drew its first picture 1 min 12 s after xnuhost started\n"));
+        assertTrue(body.contains("\nThermal: unknown\n"));
+        assertTrue(body.contains("\nRan: 12 min 5 s when this was written\n"));
+        // what a rooted session does not have or did not record is left out, not claimed
+        assertFalse(body.contains("Child process limit"));
+        assertFalse(body.contains("MemAvailable"));
+        assertFalse(body.contains("MiB RAM"));
+        assertFalse(body.contains("screen "));
+        assertFalse(body.contains("without root"));
     }
 }

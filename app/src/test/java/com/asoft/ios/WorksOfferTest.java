@@ -187,6 +187,53 @@ public class WorksOfferTest {
         assertTrue(offer(NOW - DAY, LIST, "SM8750", "Adreno (TM) 830", "ios27", hosted(), "", ""));
     }
 
+    private static final List<TestedPhones.Entry> OPEN = TestedPhones.parse("{\"devices\":["
+            + "{\"soc\":\"SM8650\",\"gpu\":\"Turnip Adreno (TM) 750\",\"os\":[\"ios27-open\"],\"state\":\"works\","
+            + "\"phone\":\"Samsung SM-S928B\",\"phones\":[\"SM-S928B\",\"Razr Plus 2023\"]}]}");
+
+    private static boolean offer27(List<TestedPhones.Entry> list, String soc, String model) {
+        return WorksOffer.offer(NOW, NOW - DAY, list, soc, "", "ios27", model, hosted(), APP, "", "");
+    }
+
+    @Test
+    public void anOpenIos27RowOffersAnotherModelOfTheChipButNotTheSameModel() {
+        assertTrue("same chip, another model", offer27(OPEN, "SM8650", "SM-S928U"));
+        assertFalse("same model", offer27(OPEN, "SM8650", "SM-S928B"));
+        assertFalse("same model, other case and spaces", offer27(OPEN, "SM8650", " sm-s928b "));
+        assertFalse(offer27(OPEN, "SM8650", "razr  plus 2023"));
+        assertTrue("another chip", offer27(OPEN, "SM8750", "SM-S928B"));
+        assertTrue("model unknown", offer27(OPEN, "SM8650", ""));
+        // the run rules, the list's age and "Not now" still apply
+        assertFalse(WorksOffer.offer(NOW, NOW - DAY, OPEN, "SM8650", "", "ios27", "SM-S928U", hosted(), APP, APP, ""));
+        assertFalse(WorksOffer.offer(NOW, NOW - 8 * DAY, OPEN, "SM8650", "", "ios27", "SM-S928U", hosted(), APP, "", ""));
+        assertFalse(WorksOffer.offer(NOW, NOW - DAY, OPEN, "SM8650", "", "ios27", "SM-S928U", null, APP, "", ""));
+        // the form without a model never knows the phone: an open row does not silence it
+        assertTrue(offer(NOW - DAY, OPEN, "SM8650", "", "ios27", hosted(), "", ""));
+    }
+
+    @Test
+    public void aRowWithoutPhonesAndThePlainKeyKeepTheOldRule() {
+        List<TestedPhones.Entry> bare = TestedPhones.parse("{\"devices\":[{\"soc\":\"SM8650\",\"os\":[\"ios27-open\"],\"state\":\"works\"}]}");
+        assertTrue(offer27(bare, "SM8650", "SM-S928B"));
+        List<TestedPhones.Entry> plain = TestedPhones.parse("{\"devices\":[{\"soc\":\"SM8650\",\"os\":[\"ios27\"],\"state\":\"works\","
+                + "\"phones\":[\"SM-S928B\"]}]}");
+        assertFalse("any model of a plain-key chip", offer27(plain, "SM8650", "SM-S928U"));
+        assertFalse(offer27(plain, "SM8650", "SM-S928B"));
+    }
+
+    @Test
+    public void otherGuestsIgnoreTheOpenRowAndTheModel() {
+        // iOS 26 / iOS 16 / watch: a listed chip is no offer, whatever the model; an open iOS 27 row says nothing of them
+        List<TestedPhones.Entry> l = TestedPhones.parse("{\"devices\":[{\"soc\":\"SM8650\",\"gpu\":\"Adreno 750\","
+                + "\"os\":[\"ios26\",\"ios16\"],\"state\":\"works\",\"phones\":[\"SM-S928B\"]}]}");
+        assertFalse(WorksOffer.offer(NOW, NOW - DAY, l, "SM8650", "Adreno 750", "ios26", "SM-S928U", good(), APP, "", ""));
+        WorksRun r = good();
+        r.guest = "ios16";
+        assertFalse(WorksOffer.offer(NOW, NOW - DAY, l, "SM8650", "", "ios16", "SM-S928U", r, APP, "", ""));
+        assertTrue("an open iOS 27 row does not list iOS 26", WorksOffer.offer(NOW, NOW - DAY, OPEN, "SM8650", "Adreno 750", "ios26",
+                "SM-S928U", good(), APP, "", ""));
+    }
+
     @Test
     public void ios27FollowsTheSameRunRules() {
         // not before a first picture and ten minutes (WorksRun.hosted keeps nothing then)

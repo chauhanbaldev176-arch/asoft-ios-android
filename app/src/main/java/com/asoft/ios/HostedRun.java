@@ -112,6 +112,40 @@ final class HostedRun {
      * PC staged; this mode makes none. @extraSets: more "key=value" settings.
      */
     static List<String> command(String engine, File image, File data, File session, int ramMiB, List<String> extraSets) {
+        return command(engine, image, data, session, ramMiB, extraSets, "");
+    }
+
+    /** One guest boot word as localeWords makes it: asoft_tz=, asoft_region= or asoft_clock=, and what each may hold. */
+    private static final Pattern GUEST_WORD = Pattern.compile("asoft_(tz|region|clock)=[A-Za-z0-9_+/-]+");
+
+    /**
+     * The phone's time zone, region and clock as the guest's boot words (the names iOS 16 and 26 get, GuestImage.withLocale):
+     * "asoft_tz=Europe/Istanbul asoft_region=TR asoft_clock=24". The zone is left out unless it is a plain zoneinfo name (no
+     * dot, no leading or trailing slash, no empty segment, at most 63 characters; Android's "GMT+05:30" has a colon and
+     * goes), so the guest then sets nothing; "" when no word is valid.
+     */
+    static String localeWords(String tz, String region, boolean clock24) {
+        boolean ok = tz != null && tz.length() <= 63 && tz.matches("[A-Za-z0-9_+][A-Za-z0-9_+/-]*") && !tz.contains("..")
+                && !tz.endsWith("/") && !tz.contains("//");
+        return GuestImage.withLocale("", ok ? tz : null, region, clock24).trim();
+    }
+
+    /**
+     * command() with @guestWords (localeWords) added to the guest's boot arguments: they join ACTUATOR_OFF in the one
+     * boot-args-add the engine takes (a space apart; xnuhost appends it to the kernel's arguments). A word that is not one of
+     * those three is refused; "" or null adds nothing.
+     */
+    static List<String> command(String engine, File image, File data, File session, int ramMiB, List<String> extraSets,
+            String guestWords) {
+        String add = ACTUATOR_OFF;
+        if (guestWords != null && !guestWords.trim().isEmpty()) {
+            for (String w : guestWords.trim().split(" ")) {
+                if (!GUEST_WORD.matcher(w).matches()) {
+                    throw new IllegalArgumentException("bad boot word: " + w);
+                }
+            }
+            add = ACTUATOR_OFF + " " + guestWords.trim();
+        }
         if (engine == null || engine.isEmpty()) {
             throw new IllegalArgumentException("no engine");
         }
@@ -137,7 +171,7 @@ final class HostedRun {
         a.add("--set");
         a.add("wifi=user");
         a.add("--set");
-        a.add(ACTUATOR_OFF);
+        a.add(add);
         if (extraSets != null) {
             for (String s : extraSets) {
                 if (!SET.matcher(s).matches() || s.startsWith("runtime=")) {
@@ -152,17 +186,21 @@ final class HostedRun {
 
     /**
      * The environment of xnuhost: the app's own (what the test app's ProcessBuilder passed, and what ran), without the
-     * ONEIOS_* names xnuhost reads as options (ONEIOS_RUNTIME would pull in a runtime folder's conf). K=V strings.
+     * ONEIOS_* names xnuhost reads as options (ONEIOS_RUNTIME would pull in a runtime folder's conf), and without
+     * ASOFT_LIFE_FD, which only the spawn sets (render.c's life line). K=V strings.
      */
     static String[] environment(Map<String, String> base) {
         List<String> e = new ArrayList<>();
         for (Map.Entry<String, String> kv : base.entrySet()) {
-            if (!kv.getKey().startsWith("ONEIOS_") && !kv.getKey().startsWith("XNUHOST_")) {
+            if (!kv.getKey().startsWith("ONEIOS_") && !kv.getKey().startsWith("XNUHOST_") && !kv.getKey().equals(LIFE_FD)) {
                 e.add(kv.getKey() + "=" + kv.getValue());
             }
         }
         return e.toArray(new String[0]);
     }
+
+    /** The environment variable of the life line (render.c, Render.spawnLifeLine: the contract is written there). */
+    static final String LIFE_FD = "ASOFT_LIFE_FD";
 
     // -- the engine
 
@@ -416,6 +454,72 @@ final class HostedRun {
         }
     }
 
+    /**
+     * The run's exit 2 was the engine's refusal to start beside a live xnuhost ("data: ... is in use by another xnuhost (pid N):
+     * not started"): @lastLine is the last line xnuhost wrote. Any other exit 2 (bad arguments, a failed setup) is not this.
+     */
+    static boolean inUseByAnother(int rawStatus, String lastLine) {
+        return rawStatus >= 0 && (rawStatus & 0x7f) == 0 && ((rawStatus >> 8) & 0xff) == 2 && lastLine != null
+                && lastLine.contains(HostedLeftover.IN_USE_MARK);
+    }
+
+    /** The last line of @text that is not empty (xnuhost's log tail); "" when there is none. */
+    static String lastLine(String text) {
+        if (text == null) {
+            return "";
+        }
+        String[] l = text.split("\r?\n");
+        for (int i = l.length - 1; i >= 0; i--) {
+            if (!l[i].trim().isEmpty()) {
+                return l[i].trim();
+            }
+        }
+        return "";
+    }
+
+    // -- what the GPU does: xnuhost says it once, before iOS boots (main.c, gpu3d_kgsl.c)
+
+    private static final String GPU_ON = "gpu: drm2kgsl on ", GPU_OFF = "gpu: 2D only: ";
+
+    /** The most of xnuhost.log that is read for its GPU line: the line comes before the guest's first instruction. */
+    static final int GPU_HEAD_BYTES = 256 * 1024;
+
+    /**
+     * The app log's line about the GPU from the start of xnuhost's log @head: "gpu: 3D on the phone's GPU (drm2kgsl on
+     * /dev/kgsl-3d0: chip 0x44010000, …)" when iOS draws on the Adreno, "gpu: 2D only, iOS draws on the CPU: WHY" when the
+     * engine could not open the 3D half; null when the log has neither line (no pool, or not yet written). Without root this
+     * line is the one way to see it: KGSL's sysfs nodes are closed to the shell and to apps.
+     */
+    static String gpuNote(String head) {
+        if (head == null) {
+            return null;
+        }
+        for (String line : head.split("\n")) {
+            int on = line.indexOf(GPU_ON), off = line.indexOf(GPU_OFF);
+            if (on >= 0) {
+                return "gpu: 3D on the phone's GPU (" + line.substring(on + "gpu: ".length()).trim() + ")";
+            }
+            if (off >= 0) {
+                return "gpu: 2D only, iOS draws on the CPU: " + line.substring(off + GPU_OFF.length()).trim();
+            }
+        }
+        return null;
+    }
+
+    /** {@link #gpuNote} of the first {@link #GPU_HEAD_BYTES} of @log; null when it cannot be read or says nothing. */
+    static String gpuNote(File log) {
+        try (InputStream in = new FileInputStream(log)) {
+            byte[] b = new byte[GPU_HEAD_BYTES];
+            int n = 0, r;
+            while (n < b.length && (r = in.read(b, n, b.length - n)) > 0) {
+                n += r;
+            }
+            return gpuNote(new String(b, 0, n, StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
     /** A run's exit is a normal end: iOS shut down or the app asked for the stop. */
     static boolean cleanExit(int rawStatus) {
         return rawStatus >= 0 && (rawStatus & 0x7f) == 0 && ((rawStatus >> 8) & 0xff) == 0;
@@ -431,11 +535,31 @@ final class HostedRun {
     static final String[] STALE_SESSION_FILES = {"ready", "return.request", "display-power", "display-power.tmp", "brightness",
             "brightness.tmp", "haptic", "haptic.tmp"};
 
+    /** A run that ended within this long of its start is a failed start: its log is not worth the one before it. */
+    static final long SHORT_RUN_MS = 10_000;
+    static final String LOG_PREV2 = "xnuhost.prev2.log";
+
+    /**
+     * Whether the log before the last one is kept as well (xnuhost.prev2.log) when this start rotates the logs: the run whose log is
+     * xnuhost.log ended within SHORT_RUN_MS of its start (@lastRunMs; 0 stands for a run whose end was not seen, -1 for none known),
+     * or was cut (@runMarker: its run marker is still there, HostedPrefs.runStartedAt). A start that fails at once would
+     * otherwise push the log of the run that mattered out after one more try.
+     */
+    static boolean keepExtraGeneration(boolean runMarker, long lastRunMs) {
+        return runMarker || (lastRunMs >= 0 && lastRunMs <= SHORT_RUN_MS);
+    }
+
+    /** As {@link #prepare(File, boolean)} with no extra generation. */
+    static void prepare(File root) throws IOException {
+        prepare(root, false);
+    }
+
     /**
      * The folders, and what a run before left that would mislead this one (STALE_SESSION_FILES), and the last log kept as
-     * xnuhost.prev.log.
+     * xnuhost.prev.log (and, with @keepExtra, the prev log before it as xnuhost.prev2.log: keepExtraGeneration). Called only
+     * when the start really goes ahead: a refused start, or one that waits for a leftover to end, leaves every log where it is.
      */
-    static void prepare(File root) throws IOException {
+    static void prepare(File root, boolean keepExtra) throws IOException {
         File[] dirs = {image(root), data(root), session(root), out(root)};
         for (File d : dirs) {
             if (!d.isDirectory() && !d.mkdirs()) {
@@ -448,6 +572,13 @@ final class HostedRun {
         File log = new File(out(root), LOG);
         if (log.isFile()) {
             File prev = new File(out(root), LOG_PREV);
+            if (keepExtra && prev.isFile()) {
+                File prev2 = new File(out(root), LOG_PREV2);
+                Files.deleteIfExists(prev2.toPath());
+                if (!prev.renameTo(prev2)) {
+                    prev.delete();
+                }
+            }
             Files.deleteIfExists(prev.toPath());
             if (!log.renameTo(prev)) {
                 // keep going: the log is truncated by the new run

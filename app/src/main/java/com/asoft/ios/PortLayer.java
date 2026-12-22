@@ -23,6 +23,8 @@ final class PortLayer {
     /** The path without .toml: what a port's uses names. */
     final String id;
     final String kind;
+    /** [layer] format: 1, or 2 for a file that has a key of format 2. */
+    final int format;
     final String about;
     /** The data tables the file has (table to key to value), in file order. */
     final Map<String, Map<String, Object>> tables;
@@ -38,8 +40,9 @@ final class PortLayer {
         }
     }
 
-    private PortLayer(String path, String kind, String about, Map<String, Map<String, Object>> tables) {
+    private PortLayer(String path, String kind, int format, String about, Map<String, Map<String, Object>> tables) {
         this.path = path;
+        this.format = format;
         this.id = path.substring(0, path.length() - ".toml".length());
         this.kind = kind;
         this.about = about;
@@ -82,6 +85,7 @@ final class PortLayer {
                 data.put(table, doc.table(table));
             }
         }
-        return new Result(new PortLayer(path, kind, (String) doc.table("layer").get("about"), data), bad);
+        return new Result(new PortLayer(path, kind, PortSchema.formatOf(doc, PortSchema.Kind.LAYER), (String) doc.table("layer").get("about"),
+                data), bad);
     }
 }

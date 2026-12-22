@@ -14,12 +14,17 @@ GPU passes the app's check, which today means most Snapdragon phones (Adreno). A
 enough: no root, no unlocked bootloader, no Termux and no PC. The app downloads iOS from Apple's own
 servers and builds it on the phone.
 
-New in 0.1.8: **iOS 27 runs natively**, on the phone's own CPU and GPU instead of in an emulator:
+New in 0.1.8: **iOS 27 runs natively**, on the phone's own CPU and GPU with no QEMU and no CPU translation:
 without root as an app, or with root taking the whole phone over. It is experimental and has run on a
 Galaxy S25 Ultra only ([more below](#ios-27-native-experimental)).
 
 0.1.9 fixes its start without root: in 0.1.8 iOS 27's kernel panicked a few minutes after Start on
 phones other than ours ("no task process or thread").
+
+0.1.9.1 fixes the next start after Android closed the app under iOS 27 ("data is in use by another
+xnuhost"), carries the rooted-mode port for the Galaxy S23 Ultra, lets a rooted phone without a port
+try the mode, adds ways to remove iOS 27 and the rooted copy from the phone, and draws iOS 27 for the
+phone's own screen, with a Display page for the screen size and the UI size (by itsAllexB).
 
 It is a research preview: iOS 16, iOS 26 and watchOS are slow next to a real iPhone, a setup takes
 hours, and some phones hit problems that are not solved yet (listed below). The app and this
@@ -154,6 +159,10 @@ own Linux kernel and iOS's processes run directly on the phone's CPU and GPU
 ([How it works](#how-it-works)). It has run on a Galaxy S25 Ultra only. Both modes use the same
 image set and the same data, so what you did in one is there in the other.
 
+*Native* here means that iOS's own code, its kernel included, runs on the phone's CPU untranslated.
+It is not bare metal: iOS's kernel is a program on Android's Linux, and the engine stands in for the
+hardware around it (the timer, the interrupt controller and the devices).
+
 - **Without root**, from the *Native* card on the home screen: touch, iOS's keyboard, the side button
   and the volume keys, sound, and the network through the phone's own connection. A new iPhone gets
   32 GB of storage unless you choose another size (16 to 256 GB) before its first start, and the phone
@@ -173,7 +182,9 @@ image set and the same data, so what you did in one is there in the other.
   load, their requests signed on the phone. Apple ID sign-in, downloads and purchases do not work.
 - The rooted mode needs a port, a data file that names one phone model's panel, touch, clocks and
   heat limits ([ports/](ports/README.md)). The Galaxy S25 Ultra's is the one that was run; the Galaxy
-  S24 Ultra, S25 and S26 Ultra have ports made from other people's records that nobody has run here.
+  S23 Ultra's was run once by its owner (it boots, but is laggy: its port says what was seen); the
+  Galaxy S24 Ultra, S25 and S26 Ultra have ports made from other people's records that nobody has run
+  here; the Nothing Phone (3a) Pro's was read on a phone without root and has not been run in this mode.
   On any other rooted phone, **Request a port for this phone** shows the phone's own facts and sends
   them, the way you choose, as a pull request under [ports/requests/](ports/requests/README.md) or as
   an issue.
@@ -263,6 +274,9 @@ framework has to stop for as long as iOS has them.
   `app/src/main/assets/hosted/runtime.json` records. `pull-hosted-kit.sh` puts the two kits into a
   debug build, so its setup needs no download; a release fetches them from the addresses
   `setup/hosted27.json` pins. The rooted mode's ports are the data files in `ports/`.
+- Without the maintainer's PC: `tools/build-engine.sh` builds the engine from its public source (asoft-hosted) with the
+  patches in `engine/`, then `tools/build-from-release.sh` takes the other files from the official release's APK (each
+  checked against the recorded SHA-256) and builds a signed release APK of the checkout.
 - The app: `./gradlew assembleDebug` (Android Studio's JDK, SDK 36, NDK 29). A release build is
   signed when `~/.android/asoft-ios-release.properties` (or `$ASOFT_SIGNING`) names a key.
 - Tests and measurements on a phone over adb: `dev/` (`dev/test-*.sh`; input goes to the phone only

@@ -199,6 +199,27 @@ final class WorksReport {
         }
     }
 
+    /**
+     * The numbers a rooted session left (RootedReturn.Run, from the return's broadcast or the status): kept as iOS 27's run
+     * (WorksRun.rooted) when they count, and not over a newer good run (WorksRun.rootedReplaces). A run that does not count
+     * changes nothing.
+     */
+    static synchronized void keepRooted(Context c, RootedReturn.Run run) {
+        String app = version(c);
+        WorksRun r = WorksRun.rooted(app, run);
+        if (r == null) {
+            return;
+        }
+        WorksRun old = run(c, TestedPhones.IOS27);
+        if (!WorksRun.rootedReplaces(old, runFile(c, TestedPhones.IOS27).lastModified() / 1000, app, run.end)) {
+            return;
+        }
+        write(c, TestedPhones.IOS27, r);
+        if (old == null || !old.good(app)) {
+            changed();
+        }
+    }
+
     private static void write(Context c, String guest, WorksRun r) {
         File f = runFile(c, guest), tmp = new File(f.getPath() + ".tmp");
         try {
@@ -280,7 +301,7 @@ final class WorksReport {
         int m = 0;
         for (int i = 0; i < oses.length; i++) {
             String guest = guestKey(oses[i]);
-            if (WorksOffer.offer(now, listAt, list, soc, TestedPhones.gpuKey(guest) ? gpu : "", guest, runs[i], app,
+            if (WorksOffer.offer(now, listAt, list, soc, TestedPhones.gpuKey(guest) ? gpu : "", guest, Build.MODEL, runs[i], app,
                     p.getString("dismissed." + guest, ""), p.getString("opened." + guest, ""))) {
                 m |= bit(oses[i]);
             }
@@ -363,9 +384,7 @@ final class WorksReport {
                 HostedSelftest.Result st = HostedDevice.selftest(c);
                 in.engineCheck = st == null ? "" : st.summary();
             }
-            String maker = Build.MANUFACTURER == null || Build.MANUFACTURER.isEmpty() ? ""
-                    : Character.toUpperCase(Build.MANUFACTURER.charAt(0)) + Build.MANUFACTURER.substring(1);
-            String title = WorksText.title(maker + " " + Build.MODEL, in.soc, in.gpu, guest);
+            String title = WorksText.title(WorksText.phoneName(Build.MANUFACTURER, Build.MODEL), in.soc, in.gpu, guest);
             String body = WorksText.fit(CrashReport.REPO, title, WorksText.facts(in), CrashReport.MAX_URL);
             String url = CrashText.issueUrl(CrashReport.REPO, title, body);
             a.runOnUiThread(() -> {

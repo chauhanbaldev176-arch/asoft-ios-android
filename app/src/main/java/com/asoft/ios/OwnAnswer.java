@@ -23,8 +23,23 @@ final class OwnAnswer {
 
     /** The setup's "not enough room" message, from the bytes free and the bytes the run needs. */
     static String noRoom(long freeBytes, long needBytes) {
-        return String.format(Locale.ROOT,
-                NO_ROOM + " %.1f GB free, about %.1f GB needed. Free some space, then tap Resume.", freeBytes / 1e9, needBytes / 1e9);
+        return noRoom(freeBytes, needBytes, false);
+    }
+
+    static String noRoomForStep(long freeBytes, long needBytes) {
+        return noRoom(freeBytes, needBytes, true);
+    }
+
+    private static String noRoom(long freeBytes, long needBytes, boolean step) {
+        String free = String.format(Locale.ROOT, "%.1f GB", freeBytes / 1e9);
+        String need = String.format(Locale.ROOT, "%.1f GB", needBytes / 1e9);
+        if (freeBytes < needBytes && free.equals(need)) {
+            // Rounded totals would look identical. Round the missing MB up so the action is useful.
+            long missingMb = 1 + (needBytes - freeBytes - 1) / 1_000_000;
+            return NO_ROOM + " free at least " + missingMb + " MB more, then tap Resume.";
+        }
+        return NO_ROOM + " " + free + " free, " + (step ? "the next step needs about " + need : "about " + need + " needed")
+                + ". Free some space, then tap Resume.";
     }
 
     /** Whether @message is one of these answers: a stop that gets no record. False for null and for every other message. */

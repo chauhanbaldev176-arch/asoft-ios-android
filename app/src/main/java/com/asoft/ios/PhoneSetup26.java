@@ -368,8 +368,7 @@ final class PhoneSetup26 {
                     }
                     long need = (long) ((addGB(g, s[0]) + 1.5) * 1e9), free = c.getFilesDir().getUsableSpace();
                     if (free < need) {
-                        throw new IOException(String.format(Locale.ROOT, "Not enough room: %.1f GB free, the next step needs about %.1f GB."
-                                + " Free some space, then tap Resume.", free / 1e9, need / 1e9));
+                        throw new IOException(OwnAnswer.noRoomForStep(free, need));
                     }
                     long t0 = System.currentTimeMillis();
                     // (as this setup names it: iOS 26's second boot without DataMigration, NoDataMigration)

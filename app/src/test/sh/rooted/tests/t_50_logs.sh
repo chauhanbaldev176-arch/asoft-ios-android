@@ -312,3 +312,24 @@ test_T34b() {
   check_answer
 }
 reg T-34b logfile_session_log_bounded_reads
+
+# the kernel's messages: asked for by logfile alone, made anew each time, in the order last crash, last session, now
+test_T35k() {
+  good_phone
+  mkdir -p "$STAGE/logs" "$T/sys/fs/pstore"
+  printf 'old panic\n' > "$T/sys/fs/pstore/console-ramoops-0"
+  printf 'session line\n' > "$STAGE/logs/kernel-session.txt"
+  put_file "$STAGE/logs/kernel.log" stale
+  run_root logfile kernel 0 1048576
+  assert_rc 0
+  check_answer
+  assert_eq '| ===== before the last crash or restart: console-ramoops-0
+| old panic
+| ===== during the last session
+| session line
+| ===== now' "$(grep -E '^[|] (=====|old|session|stale)' "$OUTF" | sed 's/\r$//' | head -n 5)"
+  # the list of logs does not name it
+  run_root logs
+  assert_eq 0 "$(grep -c '^@@RESULT log kernel' "$OUTF")"
+}
+reg T-35k logfile_kernel

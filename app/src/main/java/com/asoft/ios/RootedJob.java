@@ -332,6 +332,43 @@ final class RootedJob {
         });
     }
 
+    /**
+     * Removes the rooted copy (the root script's {@code remove}): the stage and nothing else, when no session is left. Asks for
+     * root only now. After it the kept start mode is the one without root, root's lists of the image set are forgotten, and the
+     * page shows the stage as gone. Returns false when another rooted job runs.
+     */
+    static boolean removeStage(Context ctx) {
+        return start(ctx, Phase.SETTING_UP, RootedRemove.BUSY, true, (app, root) -> {
+            List<String> results;
+            try {
+                // a stage that another build made holds that build's root script, and the launcher runs only this build's:
+                // setup puts this build's in first. With no stage there is nothing to remove, and setup would make one.
+                if (status(root).stagePresent) {
+                    must(root, RootedLauncher.Verb.SETUP, new ArrayList<String>(), null, 180_000);
+                    results = must(root, RootedLauncher.Verb.REMOVE, new ArrayList<String>(), null, 180_000).reply.results;
+                } else {
+                    results = java.util.Collections.singletonList("stage none");
+                }
+            } catch (Failed e) {
+                AppLog.note(app, "rooted: removing the rooted copy failed: " + e.getMessage());
+                throw e;
+            }
+            RootedPrefs p = new RootedPrefs(app);
+            p.setStageMade(false);
+            p.setImageStamp("");
+            p.setStartMode(RootedRemove.modeAfter(StartChoice.Mode.of(p.startMode())).word);
+            String said = RootedRemove.result(results);
+            AppLog.note(app, "rooted: " + said);
+            // what the page shows is the stage as it is now (none): one more status, as the check reads it
+            try {
+                read(app, root, status(root), mine(app));
+            } catch (Failed e) {
+                AppLog.note(app, "rooted: the status after removing the copy could not be read: " + e.getMessage());
+            }
+            return said;
+        });
+    }
+
     /** This build's scripts, boot path, app path and the phone's port.conf: name to bytes, and why the optional boot path is not among them (null = it is). */
     private static final class Mine {
         final Map<String, byte[]> files = new LinkedHashMap<>();
@@ -464,6 +501,9 @@ final class RootedJob {
         update(s);
         RootedPrefs p = new RootedPrefs(app);
         p.setGranted(true);
+        if (st.stagePresent) {
+            p.setStageMade(true);
+        }
         return c;
     }
 
@@ -539,6 +579,12 @@ final class RootedJob {
             }
             // from this start on the store's marker is the set's seed (kept or started over): the record says so (HostedStoreSeed)
             AppLog.note(app, "hosted: data: " + HostedStoreSeed.started(HostedRun.root(app)));
+            // the apps of .ipa files (Ipa27): what the session script reads beside them, while the folder is the app's
+            Ipa27.forRooted(Ipa27.dir(HostedRun.root(app)), () -> {
+                try (java.io.InputStream in = app.getAssets().open(Ipa27.ADDON_ASSET)) {
+                    return Io.readAll(in);
+                }
+            }, s -> AppLog.note(app, "hosted: " + s));
             step("Starting iOS 27…");
             // From here on a session may be open that this app cannot watch: how it ends is told afterwards.
             RootedReturnNote.armed(app);
@@ -614,6 +660,31 @@ final class RootedJob {
             s.openLog = id;
             s.openLines = c == null ? new ArrayList<String>() : c.lines;
             update(s);
+            return null;
+        });
+    }
+
+    /** Gets the text of the one file of every log, on the main thread. */
+    interface LogsRead {
+        void text(String all);
+    }
+
+    /** Every log of the last sessions and the kernel's own, in one text; a log that cannot be read is said there. */
+    static void readAllLogs(Context ctx, final String head, final LogsRead then) {
+        start(ctx, Phase.LOG, "Collecting every log…", true, (app, root) -> {
+            RootedRoot.Result r = must(root, RootedLauncher.Verb.LOGS, new ArrayList<String>(), null, 120_000);
+            List<RootedLogs.Log> logs = RootedLogs.list(r.reply.results, r.reply.rows);
+            State s = state.copy();
+            s.logs = logs;
+            update(s);
+            StringBuilder all = new StringBuilder(head);
+            for (String id : RootedLogs.toShare(logs)) {
+                RootedRoot.Result one = root.run(RootedLauncher.Verb.LOGFILE, Arrays.asList(id, "0", "1048576"), null, 120_000);
+                RootedLogs.section(all, id, one.ok() ? RootedLogs.piece(one.reply.results, one.reply.rows) : null,
+                        one.ok() ? null : one.problem());
+            }
+            final String text = CrashText.scrub(RootedLogs.withoutSerials(all.toString()), null);
+            MAIN.post(() -> then.text(text));
             return null;
         });
     }

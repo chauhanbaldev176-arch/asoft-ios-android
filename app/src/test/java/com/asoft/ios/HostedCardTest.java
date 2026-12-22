@@ -24,9 +24,9 @@ public class HostedCardTest {
 
     @Test
     public void thePromiseNamesTheChipOrSaysItInGeneral() {
-        assertEquals("On this phone's Snapdragon 8 Elite. No emulator.", HostedCard.promise("SM8750"));
-        assertEquals("On this phone's own CPU and GPU. No emulator.", HostedCard.promise("s5e9945"));
-        assertEquals("On this phone's own CPU and GPU. No emulator.", HostedCard.promise(null));
+        assertEquals("On this phone's Snapdragon 8 Elite. No CPU emulation.", HostedCard.promise("SM8750"));
+        assertEquals("On this phone's own CPU and GPU. No CPU emulation.", HostedCard.promise("s5e9945"));
+        assertEquals("On this phone's own CPU and GPU. No CPU emulation.", HostedCard.promise(null));
     }
 
     @Test

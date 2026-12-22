@@ -10,7 +10,8 @@ import java.util.Random;
 /**
  * Answers shaped like a Galaxy S25 Ultra's, for the port request's tests. The thermal zones, the HAL lines, the manifests'
  * pieces, the init services, the files and the network interfaces are what the commands printed on one (2026-12-03); the
- * build's names and numbers are made up, and one Bluetooth headset is added to the input devices. A fake root gives each
+ * build's names and numbers are made up, and one Bluetooth headset is added to the input devices. The home app, the running
+ * services and the touch driver's entries were not read on a phone: they are made up in the S25's shape. A fake root gives each
  * command its answer by the command's id.
  */
 final class PortFixtures {
@@ -245,12 +246,38 @@ final class PortFixtures {
     /** Every file of PortProbe.NODES as the S25 answered: the name with the * came back as the one that is there. */
     static List<String> nodes() {
         List<String> missing = Arrays.asList("/sys/class/power_supply/battery/cycle_count",
-                "/sys/class/power_supply/battery/charge_control_limit", "/sys/class/power_supply/bms/charge_cap", "/dev/softdog");
+                "/sys/class/power_supply/battery/charge_control_limit", "/sys/class/power_supply/bms/charge_cap", "/dev/softdog",
+                "/proc/touchpanel", "/dev/xiaomi-touch");
         List<String> l = new ArrayList<>();
         for (String n : PortProbe.NODES) {
             l.add(n.replace("tsp*", "tsp") + "=" + (missing.contains(n) ? "no" : "yes"));
         }
         return l;
+    }
+
+    /** What the home command answers: the role's holder, then the intent's activity (made up). */
+    static List<String> home() {
+        return lines("com.sec.android.app.launcher", "@@intent", "com.sec.android.app.launcher/.activities.LauncherActivity");
+    }
+
+    /** The running services: the platform's, the ones init's section has, and vendor ones (made up in a Samsung phone's shape). */
+    static List<String> services() {
+        List<String> l = new ArrayList<>();
+        for (String n : new String[] {"adbd", "audioserver", "cameraserver", "logd", "netd", "servicemanager", "surfaceflinger", "vold",
+                "zygote", "zygote_secondary", "vendor.hwcomposer-3", "vendor.perf-hal-2-0", "android.hardware.audio.service",
+                "vendor.sec.hardware.vibrator", "vendor.qti.hardware.display.allocator", "vendor.thermal-hal-2-0", "vendor.wifi_hal_legacy",
+                "vendor.bluetooth-1-1-qti", "vendor.cass", "vendor.gnss-default", "vendor.power-hal-aidl", "gpu_resource_manager",
+                "samsung.hardware.health", "secdp", "tvstatsd", "vaultkeeper", "ssg_kmsvc", "vendor.sec.sehw.touchfilter"}) {
+            l.add("[init.svc." + n + "]: [running]");
+        }
+        l.add("[init.svc.bootanim]: [stopped]");
+        l.add("[init.svc.vendor.cass_stopped]: [stopped]");
+        return l;
+    }
+
+    /** The touch driver's entries: Samsung's own (made up). */
+    static List<String> touch() {
+        return lines("touchscreen/wake_gesture_enable", "@@input", "enabled", "@@proc");
     }
 
     static List<String> net() {
@@ -282,6 +309,9 @@ final class PortFixtures {
         a.put("nodes", nodes());
         a.put("qrtr", lines("1", "@@nodes", "qrtr-tun"));
         a.put("wifi", net());
+        a.put("home", home());
+        a.put("running", services());
+        a.put("touch", touch());
         return a;
     }
 
@@ -316,6 +346,17 @@ final class PortFixtures {
             n.add("/sys/class/sec/tsp" + word(r, 7) + "/enabled=" + (i % 9 == 0 ? "yes" : "no"));
         }
         f = f.with(PortFacts.NODES, n);
+        List<String> sv = new ArrayList<>();
+        for (int i = 0; i < PortProbe.MAX_SERVICES; i++) {
+            sv.add("vendor." + word(r, 9) + "-" + word(r, 10) + "-" + word(r, 10) + "-" + word(r, 6));   // 45 characters: the probe's longest
+        }
+        sv.add("more=" + 340);
+        f = f.with(PortFacts.SERVICES, sv);
+        List<String> t = new ArrayList<>();
+        for (int i = 0; i < PortProbe.MAX_TOUCH_ENTRIES; i++) {
+            t.add("class_entry=touchscreen/" + word(r, 8) + "_enable");
+        }
+        f = f.with(PortFacts.TOUCH, t);
         List<String> d = new ArrayList<>();
         for (String l : f.section(PortFacts.DISPLAY)) {
             if (l.startsWith("panel_modes=")) {

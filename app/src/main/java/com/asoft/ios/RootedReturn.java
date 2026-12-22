@@ -51,6 +51,27 @@ final class RootedReturn {
         }
     }
 
+    /** One line of return.run (the numbers the return recorded for the works report). Immutable. */
+    static final class Run {
+        /** Epoch seconds when the engine started (its pid was written), when iOS drew its first picture (0 = it did not), and when the return began. */
+        final long start, ready, end;
+
+        Run(long start, long ready, long end) {
+            this.start = start;
+            this.ready = ready;
+            this.end = end;
+        }
+    }
+
+    /** "<start> <ready> <end>" (epoch seconds, single spaces) as a Run; null when the line is not of that form. */
+    static Run run(String line) {
+        String[] w = line == null ? null : line.split(" ", -1);
+        if (w == null || w.length != 3 || !digits(w[0]) || !digits(w[1]) || !digits(w[2])) {
+            return null;
+        }
+        return new Run(Long.parseLong(w[0]), Long.parseLong(w[1]), Long.parseLong(w[2]));
+    }
+
     /** "<cause> <epoch> <booted|notbooted>[ <detail>]" as a Cause; null when the line is not of that form. */
     static Cause cause(String line) {
         String[] w = head(line, 3);

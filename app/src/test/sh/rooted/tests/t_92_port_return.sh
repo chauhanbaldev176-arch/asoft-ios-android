@@ -71,7 +71,8 @@ _rp_generic_checks() { # label
   assert_inplace
   assert_trace_count '^PROP ctl.restart vendor.qti.hardware.display.composer$' 1
   assert_no_trace '^PROP ctl.restart perfmond$'
-  assert_no_trace '^PROP ctl.restart zygote_next$'
+  # no port file: the second zygote is the one the baseline says ran (R-15.8a)
+  assert_trace_count '^PROP ctl.restart zygote_next$' 1
   assert_trace_count '^PROP ctl.restart media.tuner$' 1
   _rp_no_port_clock
   assert_out_contains "no usable port.conf: the return uses its generic searches"
@@ -284,7 +285,7 @@ test_T116() {
   ret_run app
   assert_inplace
   assert_no_trace 'zygote_acme'
-  # empty and absent: the name is not looked for at all, whatever process is there
+  # empty and absent: the port names none, so the one the baseline says ran is used (R-15.8a), once
   for _how in empty absent; do
     ret_reset
     ret_session
@@ -293,7 +294,7 @@ test_T116() {
     if [ $_how = empty ]; then pc_set back.zygote_extra '' "$(_rp_ctl)"; else pc_del back.zygote_extra "$(_rp_ctl)"; fi
     ret_run app
     assert_inplace
-    assert_no_trace 'zygote_next'
+    assert_trace_count '^PROP ctl.restart zygote_next$' 1
     assert_trace_count '^PROP ctl.restart netd$' 1
   done
   # a name of the wrong shape: left out

@@ -72,7 +72,8 @@ public class ShareProvider extends ContentProvider {
 
     @Override
     public String getType(Uri uri) {
-        return "text/plain";
+        String name = uri.getLastPathSegment();
+        return name != null && name.endsWith(".zip") ? "application/zip" : "text/plain";
     }
 
     @Override

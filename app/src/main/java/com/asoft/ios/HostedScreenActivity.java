@@ -66,6 +66,8 @@ public class HostedScreenActivity extends Activity {
     private int pipNum, pipDen;
     /** Uptime (ms) when the guest was first seen gone; 0 while it runs. */
     private long goneSince;
+    /** The view's size (width * 100000 + height) for which the other screen's hint was shown; 0: for none yet. */
+    private long otherScreenTold;
     private final Runnable poll = new Runnable() {
         @Override
         public void run() {
@@ -75,6 +77,7 @@ public class HostedScreenActivity extends Activity {
             pollCover();
             pollBrightness();
             pollSmallWindow();
+            pollOtherScreen();
             pollGuest();
             keepThumb(false);
             ui.postDelayed(this, POLL_MS);
@@ -235,6 +238,24 @@ public class HostedScreenActivity extends Activity {
             b.setAutoEnterEnabled(want);
         }
         return b.build();
+    }
+
+    /**
+     * A foldable that was folded or unfolded since the start, or a size set for another screen: iOS keeps the frame it
+     * started with (xnuhost fixes it at the start) and sits in a strip of this screen (HostedDisplay.otherScreen). Said
+     * once for each size this view takes, and only while iOS shows a picture in the full window.
+     */
+    private void pollOtherScreen() {
+        if (screenView == null || small || !HostedService.RUNNING.equals(HostedService.state())) {
+            return;
+        }
+        int w = screenView.getWidth(), h = screenView.getHeight();
+        long key = w * 100000L + h;
+        if (key == otherScreenTold || !HostedDisplay.otherScreen(screenView.frameWidth(), screenView.frameHeight(), w, h)) {
+            return;
+        }
+        otherScreenTold = key;
+        Toast.makeText(this, HostedPrefs.OTHER_SCREEN_HINT, Toast.LENGTH_LONG).show();
     }
 
     /**

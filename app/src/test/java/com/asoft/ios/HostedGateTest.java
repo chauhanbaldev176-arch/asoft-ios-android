@@ -87,7 +87,8 @@ public class HostedGateTest {
         HostedGate.Verdict v = HostedGate.decide(s9plus());
         assertFalse(v.ok());
         assertEquals(Arrays.asList(
-                "This phone's CPU has no pointer authentication (Armv8.3 and newer cores have it); iOS 27 needs it.",
+                "iOS 27 needs hardware pointer authentication (PAC), but the engine did not find it on this phone."
+                        + " Instead, try Set up under iOS 16, which can use CPU emulation.",
                 "iOS 27 only runs on phones with a Qualcomm Adreno GPU for now; this phone has a Mali GPU."),
                 v.reasons);
         // a Mali phone's kernel is not judged: the GPU reason says it all

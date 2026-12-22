@@ -111,4 +111,18 @@ public class RootedReturnTest {
         assertFalse(RootedReturn.RESTART_TITLE.isEmpty());
         assertTrue(RootedReturn.RESTART_TEXT.contains("restart of the phone"));
     }
+
+    @Test
+    public void runLines() {
+        RootedReturn.Run r = RootedReturn.run("1700000000 1700000072 1700000900");
+        assertNotNull(r);
+        assertEquals(1700000000L, r.start);
+        assertEquals(1700000072L, r.ready);
+        assertEquals(1700000900L, r.end);
+        assertEquals(0, RootedReturn.run("1700000000 0 1700000900").ready);
+        for (String bad : new String[] {null, "", "1 2", "1 2 3 4", "1 2 x", "1  2 3", " 1 2 3", "1 2 3 ", "-1 2 3", "1 2 3\n",
+                "1234567890123456789 2 3"}) {
+            assertNull(String.valueOf(bad), RootedReturn.run(bad));
+        }
+    }
 }

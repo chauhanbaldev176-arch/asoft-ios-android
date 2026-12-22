@@ -19,7 +19,9 @@ public class PortProbeTest {
     @Test
     public void everyCommandOnlyReads() {
         for (Map.Entry<String, String> c : PortProbe.COMMANDS.entrySet()) {
-            String text = c.getValue();
+            // the home command is the one use of cmd: these two reads, nothing else (theHomeAppIsAskedForByTheTwoReadsOnly)
+            String text = c.getValue().replace("cmd role get-role-holders --user 0 android.app.role.HOME", "")
+                    .replace("cmd package resolve-activity --brief", "");
             String noQuiet = text.replace("2>/dev/null", "").replace("2>&1", "");
             assertFalse(c.getKey() + " writes or redirects: " + text, noQuiet.contains(">") || noQuiet.contains("<"));
             for (String act : new String[] {"setprop", "resetprop", "settings put", "settings delete", " rm ", "mv ", "cp ", "chmod", "chown",
@@ -63,10 +65,13 @@ public class PortProbeTest {
                 continue;
             }
             String rest = t.replace("getprop $p", "").replace("getprop ro.boot.product.vendor.sku", "")
-                    .replace("getprop ro.boot.product.hardware.sku", "").replace(initFilter, "");
+                    .replace("getprop ro.boot.product.hardware.sku", "").replace(initFilter, "")
+                    .replace(PortProbe.SERVICES_COMMAND, "");
             assertFalse(c.getKey() + " calls getprop another way: " + t, rest.contains("getprop"));
         }
         assertEquals(initFilter, PortProbe.COMMANDS.get("init"));
+        // the running services: the same, the listing goes straight into a pattern that lets only running services out, by name
+        assertEquals("getprop | grep -E '^\\[init\\.svc\\.[A-Za-z0-9._@-]+\\]: \\[running\\]'", PortProbe.COMMANDS.get("running"));
         // the variant's name picks the manifest and is never printed
         String hal = PortProbe.COMMANDS.get("hal");
         assertFalse(hal.contains("echo $v") || hal.contains("echo \"$v") || hal.contains("echo $o") || hal.contains("echo \"$o"));
@@ -75,7 +80,7 @@ public class PortProbeTest {
     @Test
     public void theCommandsAreTheOnesTheRequestNames() {
         assertEquals(Arrays.asList("props", "kernel", "selinux", "su", "cpufreq", "thermal", "input", "backlight", "gpu", "display",
-                "hal", "init", "nodes", "qrtr", "wifi"), new ArrayList<>(PortProbe.COMMANDS.keySet()));
+                "hal", "init", "nodes", "qrtr", "wifi", "home", "running", "touch"), new ArrayList<>(PortProbe.COMMANDS.keySet()));
         assertTrue(PortProbe.COMMANDS.get("input").contains("getevent -pl"));
         assertTrue(PortProbe.COMMANDS.get("display").contains("dumpsys display"));
         assertTrue(PortProbe.COMMANDS.get("gpu").contains("/dev/kgsl-3d0"));
@@ -105,14 +110,15 @@ public class PortProbeTest {
         assertTrue(nodes.endsWith("; do [ -e \"$n\" ] && echo \"$n=yes\" || echo \"$n=no\"; done"));
         for (String n : PortProbe.NODES) {
             assertTrue(n, nodes.contains(" " + n + " ") || nodes.contains(" " + n + ";"));
-            assertTrue(n, n.matches("/(sys|dev|mnt/vendor)/[A-Za-z0-9_./*-]+"));
+            assertTrue(n, n.matches("/(sys|dev|proc|mnt/vendor)/[A-Za-z0-9_./*-]+"));
             assertTrue("the filter would drop " + n, PortFilter.passes(n + "=yes"));
         }
         // what the engine and the scripts read on the S25 (GOLDEN-s25.port.conf) is in the list
         for (String golden : new String[] {"/sys/class/sec/sec-ap-thermistor/temperature", "/sys/class/power_supply/battery/lrp",
                 "/sys/class/power_supply/battery/battery_cycle", "/sys/class/power_supply/battery/siop_level",
                 "/sys/devices/system/cpu/cpufreq_limit", "/sys/kernel/gpu/gpu_max_clock", "/sys/kernel/gpu/gpu_freq_table",
-                "/dev/watchdog", "/dev/softdog", "/mnt/vendor/efs/bluetooth/bt_addr", "/sys/class/sec/tsp*/enabled"}) {
+                "/dev/watchdog", "/dev/softdog", "/mnt/vendor/efs/bluetooth/bt_addr", "/sys/class/sec/tsp*/enabled",
+                "/proc/touchpanel", "/dev/xiaomi-touch"}) {
             assertTrue(golden, Arrays.asList(PortProbe.NODES).contains(golden));
         }
     }
@@ -142,7 +148,7 @@ public class PortProbeTest {
         assertEquals(Arrays.asList("policy0 related_cpus=0 1 2 3 4 5 min=384000 max=3532800",
                 "policy6 related_cpus=6 7 min=1017600 max=4608000"), f.section(PortFacts.CPU));
         assertEquals(Arrays.asList("phone", "host", "root", "cpu", "thermal", "input", "display", "gpu", "hal", "init", "nodes", "radio",
-                "wifi"), f.names());
+                "wifi", "home", "services", "touch"), f.names());
     }
 
     @Test
@@ -369,5 +375,179 @@ public class PortProbeTest {
         assertEquals("unknown", f.get(PortFacts.ROOT, "su_version"));
         assertEquals("not read", f.get(PortFacts.DISPLAY, "panel"));
         assertTrue(f.section(PortFacts.REQUEST).get(0).startsWith("unread=props: no answer"));
+    }
+
+    // ---- the home app, the running services and the touch driver ----
+
+    @Test
+    public void theHomeAppIsAskedForByTheTwoReadsOnly() {
+        String c = PortProbe.COMMANDS.get("home");
+        assertEquals(PortProbe.HOME_COMMAND, c);
+        // the role's holder, then the activity the HOME intent opens, and nothing that lists apps
+        assertTrue(c.startsWith("cmd role get-role-holders --user 0 android.app.role.HOME 2>/dev/null; echo @@intent; "));
+        assertTrue(c.endsWith("cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME "
+                + "2>/dev/null | tail -n 1"));
+        assertEquals(2, c.split("cmd ", -1).length - 1);
+        for (String list : new String[] {"list", "dump", "get-home", "query-activities", "install", "grant", "clear", "set-"}) {
+            assertFalse(list, c.contains(list));
+        }
+    }
+
+    @Test
+    public void theHomeAppIsOnePackageName() {
+        PortFacts f = PortProbe.collect(PortFixtures.root(PortFixtures.s25Answers(3), null), PortFixtures.app());
+        assertEquals(Arrays.asList("launcher=com.sec.android.app.launcher"), f.section(PortFacts.HOME));
+        // the role's holder wins; the intent's activity answers when the system names no holder
+        Map<String, List<String>> a = PortFixtures.s25Answers(3);
+        a.put("home", PortFixtures.lines("@@intent", "com.miui.home/.launcher.Launcher"));
+        assertEquals(Arrays.asList("launcher=com.miui.home"), PortProbe.collect(PortFixtures.root(a, null), PortFixtures.app())
+                .section(PortFacts.HOME));
+        a.put("home", PortFixtures.lines("net.one.launcher", "@@intent", "com.miui.home/.launcher.Launcher"));
+        assertEquals(Arrays.asList("launcher=net.one.launcher"), PortProbe.collect(PortFixtures.root(a, null), PortFixtures.app())
+                .section(PortFacts.HOME));
+        // the chooser, an error, text that is not a package: nothing is kept, and the section is not there
+        for (List<String> none : Arrays.asList(
+                PortFixtures.lines("@@intent", "android/com.android.internal.app.ResolverActivity"),
+                PortFixtures.lines("Error: no such role", "@@intent", "No activity found"),
+                PortFixtures.lines("My Launcher; rm -rf x", "@@intent", "Com.Mixed/Case"), PortFixtures.lines())) {
+            a.put("home", none);
+            assertFalse(none.toString(), PortProbe.collect(PortFixtures.root(a, null), PortFixtures.app()).has(PortFacts.HOME));
+        }
+        // two holders: one line
+        a.put("home", PortFixtures.lines("com.a.one", "com.b.two", "@@intent", "com.c.three/.X"));
+        assertEquals(Arrays.asList("launcher=com.a.one"), PortProbe.collect(PortFixtures.root(a, null), PortFixtures.app())
+                .section(PortFacts.HOME));
+    }
+
+    @Test
+    public void theRunningServicesAreNamesWithoutThePlatformsOwnOrInitsSection() {
+        PortFacts f = PortProbe.collect(PortFixtures.root(PortFixtures.s25Answers(3), null), PortFixtures.app());
+        List<String> s = f.section(PortFacts.SERVICES);
+        assertTrue(s.toString(), s.contains("vendor.thermal-hal-2-0") && s.contains("samsung.hardware.health") && s.contains("secdp"));
+        for (String gone : new String[] {"adbd", "logd", "surfaceflinger", "zygote", "zygote_secondary", "vendor.hwcomposer-3",
+                "vendor.perf-hal-2-0", "android.hardware.audio.service", "bootanim", "vendor.cass_stopped"}) {
+            assertFalse(gone, s.contains(gone));
+        }
+        // sorted, one name a line, never a state
+        List<String> sorted = new ArrayList<>(s);
+        java.util.Collections.sort(sorted);
+        assertEquals(sorted, s);
+        for (String l : s) {
+            assertTrue(l, l.matches("[A-Za-z0-9._@-]{1,48}"));
+        }
+        assertFalse(s.toString(), s.get(s.size() - 1).startsWith("more="));
+    }
+
+    @Test
+    public void theRunningServicesAreCappedInCountAndLength() {
+        List<String> all = new ArrayList<>();
+        for (int i = 0; i < 400; i++) {
+            all.add(String.format("[init.svc.vendor.thing%03d-name]: [running]", i));
+        }
+        all.add("[init.svc." + "vendor.".concat(new String(new char[60]).replace('\0', 'a')) + "]: [running]");   // too long: counted
+        all.add("[init.svc.vendor.stopped_one]: [stopped]");
+        PortFacts f = new PortFacts();
+        PortProbe.services(f, all);
+        List<String> s = f.section(PortFacts.SERVICES);
+        assertEquals(PortProbe.MAX_SERVICES + 1, s.size());
+        assertEquals("vendor.thing000-name", s.get(0));
+        assertEquals("more=341", s.get(s.size() - 1));
+        // under the cap nothing says more
+        PortFacts g = new PortFacts();
+        PortProbe.services(g, all.subList(0, 5));
+        assertEquals(5, g.section(PortFacts.SERVICES).size());
+        // no service left: no section
+        PortFacts h = new PortFacts();
+        PortProbe.services(h, PortFixtures.lines("[init.svc.adbd]: [running]", "[init.svc.vendor.x]: [stopped]"));
+        assertFalse(h.has(PortFacts.SERVICES));
+    }
+
+    @Test
+    public void theFilterStillDropsWhatIsPrivateInTheNewSections() {
+        PortFacts f = new PortFacts();
+        PortProbe.services(f, PortFixtures.lines("[init.svc.vendor.serial_helper]: [running]", "[init.svc.vendor.imei-svc]: [running]",
+                "[init.svc.vendor.macaddr_fix]: [running]", "[init.svc.vendor.n12345678901]: [running]", "[init.svc.vendor.fine]: [running]",
+                "[init.svc.aa:bb:cc:dd:ee:ff]: [running]"));
+        assertEquals(Arrays.asList("vendor.fine"), f.section(PortFacts.SERVICES));
+        assertEquals(4, f.dropped());
+        PortFacts t = new PortFacts();
+        PortProbe.touch(t, PortFixtures.lines("touchscreen/wake_gesture_enable", "touchscreen/serial_enable", "touchscreen/n12345678901_wake",
+                "@@input", "imei_enable", "enabled", "@@proc", "udid_wake", "double_tap_enable"));
+        assertEquals(Arrays.asList("class_entry=touchscreen/wake_gesture_enable", "input_entry=enabled", "proc_entry=double_tap_enable"),
+                t.section(PortFacts.TOUCH));
+        assertEquals(4, t.dropped());
+        // and through the whole probe: the lines the phone answers go through the same filter
+        Map<String, List<String>> a = PortFixtures.s25Answers(3);
+        a.put("running", PortFixtures.lines("[init.svc.vendor.serial_helper]: [running]", "[init.svc.vendor.ok_one]: [running]"));
+        a.put("touch", PortFixtures.lines("touchscreen/mac_wake", "@@input", "@@proc"));
+        a.put("home", PortFixtures.lines("com.imei.launcher"));
+        PortFacts all = PortProbe.collect(PortFixtures.root(a, null), PortFixtures.app());
+        assertEquals(Arrays.asList("vendor.ok_one"), all.section(PortFacts.SERVICES));
+        assertFalse(all.has(PortFacts.TOUCH));
+        assertFalse(all.has(PortFacts.HOME));
+        assertEquals("3", all.get(PortFacts.REQUEST, "filtered").substring(0, 1));
+    }
+
+    @Test
+    public void theTouchDriverIsAskedForByNamesOnly() {
+        String c = PortProbe.COMMANDS.get("touch");
+        assertEquals(PortProbe.TOUCH_COMMAND, c);
+        // entries are listed and cut by the wake/enable/gesture words; the only file whose content is read is the abs capabilities
+        assertEquals(3, c.split(java.util.regex.Pattern.quote("grep -i -E '" + PortProbe.TOUCH_WORDS + "'"), -1).length - 1);
+        assertEquals(1, c.split("cat ", -1).length - 1);
+        assertTrue(c.contains("cat $d/capabilities/abs"));
+        assertTrue(c.contains("ls /proc/touchpanel"));
+        assertEquals("wake|enable|gesture|tap|double|doze|suspend", PortProbe.TOUCH_WORDS);
+        // what the S25-shaped answer becomes, and the two nodes are asked about
+        PortFacts f = facts();
+        assertEquals(Arrays.asList("class_entry=touchscreen/wake_gesture_enable", "input_entry=enabled"), f.section(PortFacts.TOUCH));
+        assertEquals("no", f.get(PortFacts.NODES, "/proc/touchpanel"));
+        assertEquals("no", f.get(PortFacts.NODES, "/dev/xiaomi-touch"));
+        // a name that is not a file name is not kept; the cap is per kind and a name is kept once
+        PortFacts t = new PortFacts();
+        List<String> many = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            many.add("touchscreen/wake" + i);
+        }
+        many.add("touchscreen/wake3");
+        many.add("touchscreen/wake 3; rm");
+        many.add("../../etc/wake");
+        many.add("@@input");
+        many.add("wake_a");
+        many.add("wake_a");
+        many.add("wake/b");
+        PortProbe.touch(t, many);
+        assertEquals(PortProbe.MAX_TOUCH_ENTRIES + 1, t.section(PortFacts.TOUCH).size());
+        assertEquals("input_entry=wake_a", t.section(PortFacts.TOUCH).get(PortProbe.MAX_TOUCH_ENTRIES));
+    }
+
+    @Test
+    public void theNewSectionsFitTheLimitAtTheirWorst() {
+        // a phone with the most services the probe keeps, the longest names and all the touch entries, in every other section as large
+        // as the probe lets it be
+        List<String> sv = new ArrayList<>();
+        for (int i = 0; i < 400; i++) {
+            sv.add(String.format("[init.svc.vendor.%03d%s]: [running]", i, "abcdefghijklmnopqrstuvwxyzabcdefghijk".substring(0, 30 + i % 6)));
+        }
+        Map<String, List<String>> a = PortFixtures.s25Answers(PortFixtures.ZONES.length);
+        a.put("running", sv);
+        List<String> t = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            t.add("touchscreen/gesture_enable_" + i + "_abcdefghijklmnop");
+        }
+        t.add("@@input");
+        for (int i = 0; i < 40; i++) {
+            t.add("wake_enable_" + i + "_abcdefghijklmnopqrstuv");
+        }
+        a.put("touch", t);
+        PortFacts f = PortProbe.collect(PortFixtures.root(a, null), PortFixtures.app());
+        assertEquals(PortProbe.MAX_SERVICES + 1, f.section(PortFacts.SERVICES).size());
+        assertEquals(PortProbe.MAX_TOUCH_ENTRIES * 2, f.section(PortFacts.TOUCH).size());
+        PortRequest.Draft d = PortRequest.build(f, PortRequest.Kind.NEW_PORT, null);
+        assertTrue("fits: " + d.signInLength, d.fits && d.signInLength <= PortRequest.MAX_SIGN_IN);
+        // the cut level that counts the services is not needed for the whole to fit here; when it is, the names are a count
+        PortFacts cut = PortRequest.shorten(f, 3, new ArrayList<String>());
+        assertEquals(Arrays.asList("names=" + PortProbe.MAX_SERVICES), cut.section(PortFacts.SERVICES));
+        assertFalse(PortRequest.shorten(f, 4, new ArrayList<String>()).has(PortFacts.SERVICES));
     }
 }

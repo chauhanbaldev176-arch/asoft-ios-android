@@ -134,7 +134,7 @@ public class PortBundleTest {
 
     @Test
     public void aPortRefusedForANewFormatIsSaidToThePersonWhoseItIs() throws IOException {
-        String future = PortFiles.text("device/samsung/pa3q/port.toml").replace("format     = 1", "format     = 2")
+        String future = PortFiles.text("device/samsung/pa3q/port.toml").replace("format     = 1", "format     = 3")
                 .replace("pa3q", "xuanyuan").replace("SM-S938", "25010PN30");
         PortCatalog c = PortCatalog.merged(PortFiles.schema(), PortFiles.all(), java.util.Collections.singletonMap(
                 "device/xiaomi/xuanyuan/port.toml", future), 5);

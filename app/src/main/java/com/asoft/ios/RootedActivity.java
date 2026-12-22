@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -59,6 +60,8 @@ public class RootedActivity extends Activity {
     /** What "Check for a port" is doing or found, shown on the page of a phone with no port; null before it was asked. */
     private String portCheckNote;
     private boolean portChecking;
+    private boolean madeUpQuick;
+    private boolean madeUpAsked;
     private final RootedJob.Listener listener = this::render;
 
     @Override
@@ -66,6 +69,8 @@ public class RootedActivity extends Activity {
         super.onCreate(saved);
         DevNight.apply(this);
         prefs = new RootedPrefs(this);
+        // a made-up port the person accepted earlier is made again from the phone's facts (no real port wins over it)
+        MadeUpFlow.restore(this);
         if (saved == null) {
             startWanted = getIntent().getBooleanExtra(EXTRA_START, false);
         } else {
@@ -217,8 +222,11 @@ public class RootedActivity extends Activity {
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.addView(Ui.link(this, "‹ Home", Ui.LINK, v -> finish()));
-        if (PortStatusReport.menuEntry(prefs.lastStartAt())) {
-            // the corner menu, as the cards' on home: a session was started here at least once, so how it went can be reported
+        final boolean reportEntry = PortStatusReport.menuEntry(prefs.lastStartAt());
+        final boolean removeEntry = RootedRemove.menuEntry(prefs.grantedBefore(), prefs.lastStartAt(), prefs.stageKnown());
+        if (reportEntry || removeEntry) {
+            // the corner menu, as the cards' on home: how a session went can be reported once one was started here, and the
+            // rooted copy can be removed once root was allowed (the app cannot see the stage without asking root)
             top.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1f));
             TextView more = new TextView(this);
             more.setText("⋯");
@@ -229,9 +237,18 @@ public class RootedActivity extends Activity {
             more.setBackground(new RippleDrawable(ColorStateList.valueOf(0x30ffffff), null, Ui.round(this, Color.WHITE, 20)));
             more.setOnClickListener(v -> {
                 PopupMenu m = new PopupMenu(this, more, Gravity.END);
-                m.getMenu().add(0, 1, 0, PortStatusReport.MENU_ITEM);
+                if (reportEntry) {
+                    m.getMenu().add(0, 1, 0, PortStatusReport.MENU_ITEM);
+                }
+                if (removeEntry) {
+                    m.getMenu().add(0, 2, 1, RootedRemove.MENU_ITEM);
+                }
                 m.setOnMenuItemClickListener(i -> {
-                    report();
+                    if (i.getItemId() == 2) {
+                        askRemove();
+                    } else {
+                        report();
+                    }
                     return true;
                 });
                 m.show();
@@ -246,6 +263,19 @@ public class RootedActivity extends Activity {
         TextView sub = text("Rooted mode, experimental: iOS runs on this phone's own kernel, not in an emulator.", 13.5f, Ui.DIM);
         sub.setPadding(dp(4), dp(4), dp(4), 0);
         sub.setLineSpacing(dp(1.5f), 1f);
+    }
+
+    /** "Remove the rooted copy?": root is asked only when the user confirms, and the job runs off the UI thread. */
+    private void askRemove() {
+        if (RootedJob.state().busy()) {
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(RootedRemove.TITLE)
+                .setMessage(RootedRemove.TEXT)
+                .setPositiveButton(RootedRemove.YES, (d, w) -> RootedJob.removeStage(this))
+                .setNegativeButton(RootedRemove.KEEP, null)
+                .show();
     }
 
     private void actions(View... views) {
@@ -396,16 +426,44 @@ public class RootedActivity extends Activity {
     }
 
     private void unsupportedPage(String why) {
-        banner(0xff1b1b1f, Ui.TEXT, "Not supported on this phone yet.");
+        RootedDevice.Phone phone = RootedDevice.here();
+        boolean offer = RootedDevice.mayMakeUp(phone) && MadeUp.refusedFloors(phone) == null;
+        if (RootedDevice.mayMakeUp(phone) && !madeUpQuick) {
+            // what the engine's own check says, without root and without a question: a floor it fails is named on this page
+            madeUpQuick = true;
+            MadeUpFlow.quietCheck(this, () -> {
+                shownKey = "";
+                render(RootedJob.state());
+            });
+        }
+        banner(0xff1b1b1f, Ui.TEXT, offer ? MadePort.OFFER_TITLE + "." : "Not supported on this phone yet.");
         note(why, Ui.DIM);
-        note("The rooted mode needs the runtime's profile of the phone: the clocks, the panel, the touch and the heat limits are "
-                + "different on every model. Nothing was changed on this phone.", Ui.DIM);
+        if (offer) {
+            note(MadePort.NOTE, Ui.TEXT);
+            note("Experimental. \"" + MadePort.TRY_BUTTON + "\" asks for root and reads whether this phone can run iOS 27 at all "
+                    + "(the processor, the kernel and the GPU). It reads only and changes nothing.", Ui.DIM);
+        } else {
+            note("The rooted mode needs the runtime's profile of the phone: the clocks, the panel, the touch and the heat limits are "
+                    + "different on every model. Nothing was changed on this phone.", Ui.DIM);
+        }
         if (portCheckNote != null) {
             note(portCheckNote, Ui.TEXT);
         }
         // a port may have come to GitHub since this app was built: one plain read of ports/bundle.json, no data about the phone
-        actions(Ui.capsule(this, StartChoice.REQUEST_PORT, false, v -> PortRequestFlow.forNewPort(this)),
-                Ui.capsule(this, portChecking ? "Reading GitHub…" : PortBundle.CHECK_BUTTON, true, v -> checkForPort()));
+        View request = Ui.capsule(this, StartChoice.REQUEST_PORT, !offer, v -> PortRequestFlow.forNewPort(this));
+        View check = Ui.capsule(this, portChecking ? "Reading GitHub…" : PortBundle.CHECK_BUTTON, true, v -> checkForPort());
+        if (offer) {
+            actions(Ui.capsule(this, MadePort.TRY_BUTTON, false, v -> MadeUpFlow.offer(this, () -> {
+                shownKey = "";
+                render(RootedJob.state());
+            }, null, text -> new AlertDialog.Builder(this).setTitle(MadePort.OFFER_TITLE).setMessage(text)
+                    .setPositiveButton("OK", (d, w) -> {
+                        shownKey = "";
+                        render(RootedJob.state());
+                    }).show())), request, check);
+        } else {
+            actions(request, check);
+        }
     }
 
     /** "Check for a port": reads ports/bundle.json from GitHub (off the UI thread), then draws the page again with what it found. */
@@ -434,6 +492,28 @@ public class RootedActivity extends Activity {
         }, "port-bundle").start();
     }
 
+    /**
+     * "How did it go?" for a session on a made-up port, asked once per session when the rooted screen shows after it ended. "Not
+     * now" (or backing out) counts as asked: it is not asked again for that session, and the corner menu still has the report.
+     */
+    private void askHowItWent() {
+        if (isFinishing() || isDestroyed()) {
+            madeUpAsked = false;
+            return;
+        }
+        final long start = prefs.lastStartAt();
+        new AlertDialog.Builder(this)
+                .setTitle(PortStatusReport.ASK_TITLE)
+                .setMessage(PortStatusReport.ASK_TEXT)
+                .setPositiveButton(PortStatusReport.ASK_YES, (d, w) -> {
+                    prefs.setAskedFor(start);
+                    report();
+                })
+                .setNegativeButton(PortStatusReport.ASK_LATER, (d, w) -> prefs.setAskedFor(start))
+                .setOnCancelListener(d -> prefs.setAskedFor(start))
+                .show();
+    }
+
     /** The questions of the "how did it go" report; the page is drawn again after it was opened on GitHub (its quiet line goes). */
     private void report() {
         RootedReportDialog.show(this, () -> {
@@ -446,7 +526,11 @@ public class RootedActivity extends Activity {
     private void heldPage(PortFlags flags) {
         banner(0xff241b0b, Ui.ORANGE, StartChoice.BLOCKED_TITLE + ".");
         note(StartChoice.blockedText(flags), Ui.DIM);
-        actions(Ui.capsule(this, StartChoice.REQUEST_UPDATE, false, v -> PortRequestFlow.forUpdate(this, flags.port, flags.needsUpdate)));
+        if (flags.port.auto) {
+            actions(Ui.capsule(this, StartChoice.REQUEST_PORT, false, v -> PortRequestFlow.forNewPort(this)));
+        } else {
+            actions(Ui.capsule(this, StartChoice.REQUEST_UPDATE, false, v -> PortRequestFlow.forUpdate(this, flags.port, flags.needsUpdate)));
+        }
     }
 
     private static final String[][] WARNINGS = {
@@ -564,6 +648,13 @@ public class RootedActivity extends Activity {
             }
         }
 
+        // a session on a made-up port has ended (or its start failed): the app asks by itself, once for that session
+        if (!madeUpAsked && PortStatusReport.askByItself(prefs.lastStartMadeUp(), prefs.lastStartAt(), prefs.reportedAt(),
+                prefs.askedFor(), st.sessionOpen)) {
+            madeUpAsked = true;
+            box.post(this::askHowItWent);
+        }
+
         // one quiet line, no pop-up: a session was started since the last report and none is open now
         if (PortStatusReport.quietLine(prefs.lastStartAt(), prefs.reportedAt(), st.sessionOpen)) {
             box.addView(Ui.link(this, PortStatusReport.QUIET_LINE, Ui.LINK, v -> report()), Ui.top(dp(8)));
@@ -580,9 +671,14 @@ public class RootedActivity extends Activity {
         row(g, "Root", "", "Allowed", null);
         PortFlags portFlags = RootedDevice.flagsHere();
         if (portFlags != null) {
-            row(g, "Port", StartChoice.portNote(portFlags), portFlags.port.name + ", " + portFlags.port.tier, null);
-            row(g, "Port from", "", portFlags.port.fromGithub() ? "GitHub, " + StartChoice.fetchedDate(portFlags.port.fetchedAt)
-                    + ", revision " + portFlags.port.revision : "This app", null);
+            if (portFlags.port.auto) {
+                row(g, "Port", StartChoice.portNote(portFlags), MadePort.portWords(portFlags.port), null);
+                row(g, "Port from", "", "Worked out from this phone", null);
+            } else {
+                row(g, "Port", StartChoice.portNote(portFlags), portFlags.port.name + ", " + portFlags.port.tier, null);
+                row(g, "Port from", "", portFlags.port.fromGithub() ? "GitHub, " + StartChoice.fetchedDate(portFlags.port.fetchedAt)
+                        + ", revision " + portFlags.port.revision : "This app", null);
+            }
         }
         row(g, "iOS image set", ck.image == null ? "The image set is the one the iOS 27 panel's setup made. "
                 + "Not ready: run that setup first." : "", ck.image == null ? "Not ready"
@@ -661,7 +757,13 @@ public class RootedActivity extends Activity {
         if (kept.sessionPending() && st.answered && !st.sessionOpen && st.lastReturn != null && st.lastReturnAt >= kept.sessionAt()) {
             RootedReturnNote.said(this);
         }
-        if (st.lastReturn == null && (s.logs == null || s.logs.isEmpty())) {
+        // the return's numbers for the works report (a return that restarted the phone could not send them): no session open, one that ended
+        if (st.answered && !st.sessionOpen && st.lastReturn != null && st.lastRun != null) {
+            final RootedReturn.Run run = st.lastRun;
+            Quiet.run(this, "rooted works report", () -> WorksReport.keepRooted(this, run));
+        }
+        // a session that froze the phone left no return to tell of, and its logs are the ones that are needed
+        if (st.lastReturn == null && kept.sessionAt() <= 0 && (s.logs == null || s.logs.isEmpty())) {
             return;
         }
         TextView h = text("Most recent session", 13, Ui.DIM);
@@ -691,6 +793,9 @@ public class RootedActivity extends Activity {
         if (!ending.isEmpty()) {
             row(g, ending, "", "", null);
         }
+        row(g, "Share every log", "One file with everything a session left: the engine's log, the start, the return and the "
+                + "phone's own kernel messages. E-mails, network addresses and serial numbers are taken out. You choose where it goes.", "Share",
+                v -> RootedJob.readAllLogs(this, logsHead(st), all -> CrashReport.shareFile(this, "every log", all)));
         if (s.logs != null) {
             for (final RootedLogs.Log e : s.logs) {
                 row(g, e.heading(), "", bytes(e.length) + (e.changedSec > 0 ? "  ·  " + when(e.changedSec) : ""),
@@ -699,6 +804,17 @@ public class RootedActivity extends Activity {
         } else {
             row(g, "Session logs", "", "Read", v -> RootedJob.readLogs(this));
         }
+    }
+
+    /** The first lines of the one file: the app, the phone and how the last session ended. */
+    private String logsHead(RootedStatus st) {
+        return "ASoftware iOS " + CrashReport.appVersion(this) + "\n"
+                + "phone: " + Build.MANUFACTURER + " " + Build.MODEL + " (" + Build.DEVICE + "), " + Build.HARDWARE
+                + ", Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")\n"
+                + "build: " + Build.DISPLAY + "\nkernel: " + System.getProperty("os.version") + "\n"
+                + "memory: " + CrashReport.memInfo() + "\n"
+                + "return: " + (st.lastReturn == null ? "none recorded" : st.lastReturn + " " + st.lastReturnDetail)
+                + "\ncause: " + st.lastCause + "\n";
     }
 
     private void logPage(RootedJob.State s) {
@@ -778,8 +894,12 @@ public class RootedActivity extends Activity {
                         + (portNote.isEmpty() ? "" : "\n\n" + portNote))
                 .setNegativeButton("Cancel", null);
         if (flags != null && flags.warns()) {
-            start.setNeutralButton(StartChoice.REQUEST_UPDATE,
-                    (d, w) -> PortRequestFlow.forUpdate(this, flags.port, StartChoice.warnText(flags)));
+            if (flags.port.auto) {
+                start.setNeutralButton(StartChoice.REQUEST_PORT, (d, w) -> PortRequestFlow.forNewPort(this));
+            } else {
+                start.setNeutralButton(StartChoice.REQUEST_UPDATE,
+                        (d, w) -> PortRequestFlow.forUpdate(this, flags.port, StartChoice.warnText(flags)));
+            }
         }
         if (RootedDev.on(this)) {
             // a first switch test: unchecked every time, so that it never sticks to a later start

@@ -169,8 +169,36 @@ final class PortStatusReport {
         if (port == null) {
             return "none";
         }
+        if (port.auto) {
+            return PortRemote.key(port) + ", " + MadePort.MARKED + " (there was no port for this phone), tier " + port.tier;
+        }
         return PortRemote.key(port) + ", tier " + port.tier + ", revision " + port.revision + ", "
                 + (port.fromGithub() ? "read from GitHub on " + StartChoice.fetchedDate(port.fetchedAt) : "came with the app");
+    }
+
+    /** Said in the issue of a phone whose port the app made up. */
+    static final String MADE_UP_PARAGRAPH = "**The port of this phone was made up by the app**: there was no port for it, so the app worked its "
+            + "settings out from the phone itself, and nobody had run the rooted mode on this model before. The values it used are below; "
+            + "a port request for this phone (\"Request a port for this phone\" in the app) carries what is needed to write a real port, "
+            + "and the person who tested was asked to send it as well.";
+
+    /** What a maintainer needs to write a real port from a made-up one: its match, its panel and the layer it used. */
+    static List<String> madeUpLines(PortFile port) {
+        List<String> l = new ArrayList<>();
+        l.add("- Made-up port, [match]: model_prefix = [" + quoted(port.modelPrefixes) + "], device = \"" + port.device + "\", soc = \""
+                + port.soc + "\"");
+        l.add("- Made-up port, [panel]: width = " + port.width + ", height = " + port.height + ", hz = " + port.hz + ", scale = "
+                + port.scale);
+        l.add("- Made-up port, [port]: name = \"" + port.name + "\", tier = \"" + port.tier + "\", uses = [" + quoted(port.uses) + "]");
+        return l;
+    }
+
+    private static String quoted(List<String> items) {
+        List<String> q = new ArrayList<>();
+        for (String i : items) {
+            q.add("\"" + i + "\"");
+        }
+        return String.join(", ", q);
     }
 
     /** The fact lines under the table: the phone, Android, the app and the port. */
@@ -211,8 +239,16 @@ final class PortStatusReport {
         if (!note.isEmpty()) {
             b.append("Anything else: ").append(note).append("\n\n");
         }
+        if (in.port != null && in.port.auto) {
+            b.append(MADE_UP_PARAGRAPH).append("\n\n");
+        }
         for (String l : facts(in)) {
             b.append(l).append('\n');
+        }
+        if (in.port != null && in.port.auto) {
+            for (String l : madeUpLines(in.port)) {
+                b.append(l).append('\n');
+            }
         }
         return b.append('\n').append(machineLine(in.answers)).append('\n').toString();
     }
@@ -251,5 +287,31 @@ final class PortStatusReport {
      */
     static boolean quietLine(long lastStartAt, long reportedAt, boolean sessionOpen) {
         return lastStartAt > 0 && lastStartAt > reportedAt && !sessionOpen;
+    }
+
+    // ---- the made-up port's own question: asked by itself once a session has ended
+
+    /** The title of the dialog the app opens by itself after a session on a made-up port. */
+    static final String ASK_TITLE = "How did it go?";
+    static final String ASK_TEXT = "iOS 27 was started on this phone with a port the app made up, and nobody had run the rooted mode "
+            + "on this model before. A few taps tell the project what worked, so that a real port can be written for it. You read "
+            + "the report before anything leaves the phone: it opens as an issue on GitHub that you submit yourself, and the app "
+            + "sends nothing.";
+    static final String ASK_YES = "Tell how it went";
+    static final String ASK_LATER = "Not now";
+    static final String ASK_PORT_TITLE = "Also send a port request?";
+    static final String ASK_PORT_TEXT = "A port request carries the facts a maintainer needs to write a real port for this phone (the "
+            + "next page shows all of it first, as a pull request or an issue, and you send it yourself). It is the most useful "
+            + "thing you can send next to the report.";
+    static final String ASK_PORT_YES = "Request a port";
+
+    /**
+     * Whether the app asks "How did it go?" by itself when the rooted screen is shown: the last start was made with a made-up
+     * port (@lastStartMadeUp), a session was started at all (@lastStartAt, epoch seconds), no report was opened since
+     * (@reportedAt), this start was not asked about yet (@askedFor is the @lastStartAt of the start that was asked about; 0 =
+     * never; a "Not now" counts) and no session is open now (it came back, or the start failed).
+     */
+    static boolean askByItself(boolean lastStartMadeUp, long lastStartAt, long reportedAt, long askedFor, boolean sessionOpen) {
+        return lastStartMadeUp && lastStartAt > 0 && lastStartAt > reportedAt && askedFor != lastStartAt && !sessionOpen;
     }
 }

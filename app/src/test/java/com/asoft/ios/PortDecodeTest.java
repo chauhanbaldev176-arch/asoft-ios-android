@@ -75,6 +75,69 @@ public class PortDecodeTest {
         assertFalse("no data table comes from a hint", toml.contains("\n[thermal]") || toml.contains("\n[back]"));
     }
 
+    private static String draftOf(String py, PortFacts facts) throws Exception {
+        PortRequest.Draft d = PortRequest.build(facts, PortRequest.Kind.NEW_PORT, null);
+        assertFalse(d.fileNeeded);
+        String[] r = run(py, issue(PortRequest.fileText(d.title, d.body)).getPath());
+        assertEquals(r[2], "0", r[0]);
+        String out = r[1];
+        int from = out.indexOf("----- draft ports/");
+        assertTrue(out, from > 0);
+        String toml = out.substring(out.indexOf('\n', from) + 1, out.indexOf("----- end -----"));
+        // a draft is only comments: the schema takes it as it takes the others
+        PortFile.Result parsed = PortFiles.parse("device/samsung/pa3q/port.toml", toml);
+        assertEquals(parsed.problems.toString(), 0, parsed.problems.size());
+        return toml;
+    }
+
+    @Test
+    public void theDraftOffersTheCaseZonesTheHomeAppTheServicesAndTheTouchEntriesAsComments() throws Exception {
+        String py = PortPython.find();
+        assumeTrue("no Python 3 on this machine", py != null);
+        PortFacts f = PortFixtures.s25Facts();
+        java.util.List<String> thermal = new java.util.ArrayList<>(f.section(PortFacts.THERMAL));
+        thermal.add("quiet_therm trips=95");
+        thermal.add("skin-msm-therm trips=95");
+        thermal.add("pa_therm# n=2 trips=95");
+        thermal.add("Weird Skin Zone trips=95");
+        f = f.with(PortFacts.THERMAL, thermal);
+        f = f.with(PortFacts.TOUCH, java.util.Arrays.asList("class_entry=touch/tp_dev/double_tap_enable", "class_entry=touchscreen/wake",
+                "input_entry=gesture_en", "proc_entry=double_tap_enable"));
+        f = f.with(PortFacts.SERVICES, java.util.Arrays.asList("vendor.thermal-hal-2-0", "vendor.second-zygote64", "bad name", "more=3"));
+        String toml = draftOf(py, f);
+        for (String part : new String[] {"# zone_skin = [\"quiet_therm\", \"skin-msm-therm\"", "needs format = 2 in [port]",
+                "no fixed name for: pa_therm#", "# wake_dir    = \"/sys/class/touch\"", "# wake_prefix = \"tp_dev\"",
+                "# wake_node   = \"double_tap_enable\"", "touch driver nodes: /proc/touchpanel is not there, /dev/xiaomi-touch is not there",
+                "class touchscreen/wake", "input gesture_en", "proc double_tap_enable",
+                "#   restart_services: other running init services, not on every Android phone", "vendor.thermal-hal-2-0",
+                "#   zygote_extra: also running with zygote in the name: vendor.second-zygote64",
+                "# launcher     = \"com.sec.android.app.launcher\""}) {
+            assertTrue(part + "\n" + toml, toml.contains(part));
+        }
+        assertFalse(toml, toml.contains("bad name"));
+        assertFalse("no data table comes from a hint", toml.contains("\n[thermal]") || toml.contains("\n[touch]") || toml.contains("\n[back]"));
+        for (String line : toml.split("\n")) {
+            if (line.contains("zone_skin") || line.contains("launcher") || line.contains("wake_dir")) {
+                assertTrue("a candidate stays a comment: " + line, line.startsWith("#"));
+            }
+        }
+        // a request made before these were read says what it said: no touch, services or home lines, and the old launcher line
+        java.util.List<String> oldNodes = new java.util.ArrayList<>();
+        for (String l : f.section(PortFacts.NODES)) {
+            if (!l.startsWith("/proc/touchpanel=") && !l.startsWith("/dev/xiaomi-touch=")) {
+                oldNodes.add(l);
+            }
+        }
+        PortFacts old = f.with(PortFacts.TOUCH, null).with(PortFacts.SERVICES, null).with(PortFacts.HOME, null)
+                .with(PortFacts.NODES, oldNodes);
+        String oldToml = draftOf(py, old);
+        assertTrue(oldToml, oldToml.contains("#   launcher: not read (the app reads no list of apps)"));
+        assertFalse(oldToml, oldToml.contains("touch driver") || oldToml.contains("other running init services"));
+        // a phone with no zone that looks like a case sensor says so
+        PortFacts none = f.with(PortFacts.THERMAL, java.util.Arrays.asList("zones=1", "cpu-#-#-# n=2 trips=95"));
+        assertTrue(draftOf(py, none).contains("#   zone_skin: no zone kind looks like a case sensor"));
+    }
+
     @Test
     public void aCutRequestDecodesToo() throws Exception {
         String py = PortPython.find();
@@ -229,6 +292,8 @@ public class PortDecodeTest {
         for (String part : new String[] {"### What a port file is written from", "**Thermal zones:**", "`thermal.zone_cpu` by `cpu-`",
                 "| `sec_touchscreen` | `ABS_MT_POSITION_X` | touch panel |", "| `sec_vibrator_inputff` | `FF_PERIODIC` | vibrator |",
                 "**Backlights:**", "**HAL interfaces**", "**Init services**", "**Files**", "**QRTR:**", "**Wi-Fi interface:** `wlan0`",
+                "**Home app:** `com.sec.android.app.launcher`.", "**Other running init services** (not on every Android phone): `",
+                "`vendor.thermal-hal-2-0`", "**Touch driver entries**", "class `touchscreen/wake_gesture_enable`",
                 "<details><summary>All facts (" + facts.lines().size() + " lines)</summary>"}) {
             assertTrue(part + "\n" + out, out.contains(part));
         }

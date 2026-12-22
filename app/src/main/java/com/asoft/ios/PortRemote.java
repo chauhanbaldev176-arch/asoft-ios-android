@@ -65,13 +65,21 @@ final class PortRemote {
 
     /** "samsung/pa3q" for the port file "device/samsung/pa3q/port.toml". */
     static String key(PortFile port) {
+        if (port.auto) {
+            String k = MadePort.flagKey(port.device, port.soc);
+            return k == null ? MadePort.MAKER + "/" + port.device : k;
+        }
         String p = port.path;
         return p.startsWith("device/") && p.endsWith("/port.toml") ? p.substring("device/".length(), p.length() - "/port.toml".length()) : p;
     }
 
     /** The flag for @port in @flags; null when there is no file or it has none. */
     static Flag flagOf(Flags flags, PortFile port) {
-        return flags == null || port == null ? null : flags.of(key(port));
+        if (flags == null || port == null) {
+            return null;
+        }
+        // a made-up port: the entry of its phone, else the one for all made-up ports (MadePort.flagFor)
+        return port.auto ? MadePort.flagFor(flags, port.device, port.soc) : flags.of(key(port));
     }
 
     // ---- reading the file ----
@@ -95,8 +103,7 @@ final class PortRemote {
             if (out.size() >= MAX_PORTS) {
                 break;
             }
-            if (!(e.getKey() instanceof String) || !((String) e.getKey()).matches("[a-z0-9_-]{1,40}/[A-Za-z0-9_-]{1,40}")
-                    || !(e.getValue() instanceof Map)) {
+            if (!(e.getKey() instanceof String) || !validKey((String) e.getKey()) || !(e.getValue() instanceof Map)) {
                 continue;
             }
             Map<?, ?> entry = (Map<?, ?>) e.getValue();
@@ -107,6 +114,15 @@ final class PortRemote {
             }
         }
         return new Flags(out);
+    }
+
+    /**
+     * A key of the file: "maker/device" as the folder of a port (at most 40 characters each), or "auto/all" and "auto/&lt;device&gt;-&lt;soc&gt;"
+     * for the ports the app makes up (MadePort; the part after auto/ may be up to 63 characters, which an app that reads only the
+     * first shape does not take and skips: it ignores a key it does not know the shape of).
+     */
+    static boolean validKey(String key) {
+        return key.matches("[a-z0-9_-]{1,40}/[A-Za-z0-9_-]{1,40}") || key.matches(MadePort.MAKER + "/[A-Za-z0-9_-]{1,63}");
     }
 
     private static String text(Object o) {

@@ -1,8 +1,11 @@
-# The format of a port file (format 1). A port file is ports/device/<maker>/<device>/port.toml and says which
+# The format of a port file (formats 1 and 2). A port file is ports/device/<maker>/<device>/port.toml and says which
 # phone it is for, what was tested on it and what the rooted mode needs to know about it. A layer file
 # (ports/vendor/<name>/rom.toml, ports/soc/<name>/_family.toml) holds the part that several phones share. Both hold data
 # only: no command, no free path to write to. The app and its tests read this file (PortSchema); a key that is not
-# listed here is refused, so a new key means a new format number.
+# listed here is refused. Format 2 is format 1 plus the keys marked `since = 2`: a file says its format in [port] format
+# (a layer file in [layer] format), and a key marked `since = 2` is refused in a file that says format 1. A new key
+# therefore means a new format number, and an app that reads format 1 only does not use a file of format 2 (it tells the
+# person to update the app). Every port that exists is format 1 and stays valid.
 #
 # Layout of this file:
 #   [tables]          every table a file may have, and whether a device file must have it (true) or may leave it out (false);
@@ -10,6 +13,7 @@
 #   [scope]           where a table may stand: device (a port file only), layer (a layer file only), both. Default: device.
 #                     The tables of scope both are the data the rooted mode's engine and scripts read (section "data" below)
 #   [<table>.<key>]   one key: type (string, int, strings, ints), required (default false),
+#                     since (the lowest format whose files may have the key; default 1),
 #                     values (the only words or numbers allowed), min and max (the length of a string or a list, the
 #                     value of an int), item_min and item_max (the value of each int in a list), pattern (what a
 #                     string, or each string of a list, must match as a whole),
@@ -74,7 +78,7 @@ modem      = "both"
 [layer.format]
 type     = "int"
 required = true
-values   = [1]
+values   = [1, 2]
 
 # the folder the file is in: vendor/<name>/rom.toml, soc/<name>/_family.toml, gpu/<name>/..., modem/<name>/...
 [layer.kind]
@@ -93,7 +97,7 @@ max      = 160
 [port.format]
 type     = "int"
 required = true
-values   = [1]
+values   = [1, 2]
 
 # the phone's marketing name without the maker: "Galaxy S25 Ultra"
 [port.name]
@@ -353,8 +357,21 @@ min      = 0
 max      = 6
 pattern  = "[a-z][a-z0-9_-]{1,31}"
 
+# thermal zone types that are the case's own sensor (a phone whose maker has no thermistor node below puts one in the
+# kernel's thermal zones). Same names as the lists above: a name that ends in - is a prefix, any other is the whole type.
+# The zone's temperature is in thousandths of a degree; the hottest of the matching zones that read a sensible value counts.
+# It is used only when neither node below can be read: case_charger wins, then case_board, then these zones. Format 2.
+[thermal.zone_skin]
+type     = "strings"
+role     = "zone-type"
+default  = []
+since    = 2
+min      = 0
+max      = 6
+pattern  = "[a-z][a-z0-9_-]{1,31}"
+
 # two nodes that give the case's temperature in tenths of a degree: the board's thermistor, and the charger's case sensor
-# (which wins when both are there)
+# (which wins when both are there; when neither can be read, zone_skin is used)
 [thermal.case_board]
 type     = "string"
 role     = "read-temp"
@@ -637,7 +654,8 @@ role     = "service-name"
 default  = ""
 pattern  = "([a-z][A-Za-z0-9._-]{3,79})?"
 
-# the home app's package: its process counts as Android being up when the activity service does not answer
+# the home app's package: its process counts as Android being up when the activity service does not answer. Only the
+# fallback: the home app recorded at the switch is used first when it is a plain package name
 [back.launcher]
 type     = "string"
 role     = "package-name"
@@ -683,7 +701,7 @@ pattern  = "[a-z][a-z0-9_.-]{1,14}"
 type     = "string"
 role     = "hal-select"
 default  = "aidl"
-values   = ["aidl"]
+values   = ["aidl", "hidl"]
 
 [wifi.supplicant_instance]
 type     = "string"

@@ -136,18 +136,59 @@ Java_com_asoft_ios_Render_readFrame(JNIEnv *env, jclass cls, jlong off, jbyteArr
 }
 
 /*
+ * The life line of the hosted engine (xnuhost, Render.spawnLifeLine). Contract:
+ *
+ *   ASOFT_LIFE_FD: read end of a pipe whose write end the app holds; EOF = the app's process is gone
+ *
+ * The app makes one pipe per process, keeps the write end open for the life of the process (it is never closed on
+ * purpose, and close-on-exec: no child gets it) and lets the engine inherit the read end only: the child clears
+ * FD_CLOEXEC on its own copy of the read end, so the read end stays close-on-exec in the app and in every other
+ * child (QEMU's spawns). The descriptor number goes to the engine in the environment variable above; an engine that
+ * does not know it ignores it. When the app's process dies, whatever the reason, the kernel closes the write end and
+ * the engine's read returns EOF: it then shuts iOS down cleanly. The engine's forked task processes inherit the read
+ * end as well; only the main one is told to read it.
+ */
+static pthread_mutex_t life_lock = PTHREAD_MUTEX_INITIALIZER;
+static int life_r = -1, life_w = -1;
+
+/* the read end (made on first use), or -1 when no pipe could be made: the engine then starts without a life line */
+static int life_line(void)
+{
+    pthread_mutex_lock(&life_lock);
+    if (life_r < 0) {
+        int fds[2];
+        if (syscall(__NR_pipe2, fds, O_CLOEXEC) == 0) {
+            if (fds[0] > 2 && fds[1] > 2) {
+                life_r = fds[0];
+                life_w = fds[1];
+            } else {
+                close(fds[0]);
+                close(fds[1]);
+            }
+        } else {
+            LOGE("life line: pipe2: %s", strerror(errno));
+        }
+    }
+    int r = life_r;
+    pthread_mutex_unlock(&life_lock);
+    return r;
+}
+
+/*
  * fork + exec of QEMU with @argv and @envp in the directory @cwd, stdout and stderr to @log, keeping
  * ram_fd. Java's ProcessBuilder closes every descriptor but 0-2 in the child, hence this. @cwd is the
  * app's files dir: the app's libslirp reads its DNS servers from a relative resolv.conf there
  * (patch-slirp.py, Guest.writeResolvConf), under either package name. @jsync opens the log O_DSYNC: each line
  * QEMU writes is on the disk when its write returns (RestartTrace).
  */
-JNIEXPORT jint JNICALL
-Java_com_asoft_ios_Render_spawn(JNIEnv *env, jclass cls, jobjectArray jargv, jobjectArray jenvp, jstring jlog,
-                                jstring jcwd, jboolean jsync)
+/* @life: the engine gets the life line (ASOFT_LIFE_FD); QEMU's spawn() passes 0 and is as it was */
+static jint spawn_impl(JNIEnv *env, jobjectArray jargv, jobjectArray jenvp, jstring jlog, jstring jcwd, jboolean jsync,
+                       int life)
 {
     int na = (*env)->GetArrayLength(env, jargv), ne = (*env)->GetArrayLength(env, jenvp);
-    char **argv = calloc(na + 1, sizeof(char *)), **envp = calloc(ne + 1, sizeof(char *));
+    char **argv = calloc(na + 1, sizeof(char *)), **envp = calloc(ne + 2, sizeof(char *));
+    int lfd = life ? life_line() : -1;
+    int ni = 0;
     for (int i = 0; i < na; i++) {
         jstring s = (*env)->GetObjectArrayElement(env, jargv, i);
         const char *c = (*env)->GetStringUTFChars(env, s, NULL);
@@ -157,8 +198,15 @@ Java_com_asoft_ios_Render_spawn(JNIEnv *env, jclass cls, jobjectArray jargv, job
     for (int i = 0; i < ne; i++) {
         jstring s = (*env)->GetObjectArrayElement(env, jenvp, i);
         const char *c = (*env)->GetStringUTFChars(env, s, NULL);
-        envp[i] = strdup(c);
+        if (!(life && strncmp(c, "ASOFT_LIFE_FD=", 14) == 0)) {
+            envp[ni++] = strdup(c);
+        }
         (*env)->ReleaseStringUTFChars(env, s, c);
+    }
+    if (lfd >= 0) {
+        char kv[32];
+        snprintf(kv, sizeof kv, "ASOFT_LIFE_FD=%d", lfd);
+        envp[ni++] = strdup(kv);
     }
     const char *lc = (*env)->GetStringUTFChars(env, jlog, NULL);
     int log = open(lc, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | (jsync ? O_DSYNC : 0), 0600);
@@ -174,6 +222,9 @@ Java_com_asoft_ios_Render_spawn(JNIEnv *env, jclass cls, jobjectArray jargv, job
         dup2(log, 1);
         dup2(log, 2);
         setsid();
+        if (lfd >= 0) {
+            fcntl(lfd, F_SETFD, 0);     /* the read end stays open across the exec (fcntl is async-signal-safe) */
+        }
         if (chdir(cwd) != 0) {
             /* QEMU still runs; its guest then resolves no names */
         }
@@ -186,7 +237,7 @@ Java_com_asoft_ios_Render_spawn(JNIEnv *env, jclass cls, jobjectArray jargv, job
     for (int i = 0; i < na; i++) {
         free(argv[i]);
     }
-    for (int i = 0; i < ne; i++) {
+    for (int i = 0; i < ni; i++) {
         free(envp[i]);
     }
     free(argv);
@@ -195,6 +246,21 @@ Java_com_asoft_ios_Render_spawn(JNIEnv *env, jclass cls, jobjectArray jargv, job
         LOGE("fork: %s", strerror(errno));
     }
     return pid;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_asoft_ios_Render_spawn(JNIEnv *env, jclass cls, jobjectArray jargv, jobjectArray jenvp, jstring jlog,
+                                jstring jcwd, jboolean jsync)
+{
+    return spawn_impl(env, jargv, jenvp, jlog, jcwd, jsync, 0);
+}
+
+/* as spawn(), and the engine gets the life line (see life_line) */
+JNIEXPORT jint JNICALL
+Java_com_asoft_ios_Render_spawnLifeLine(JNIEnv *env, jclass cls, jobjectArray jargv, jobjectArray jenvp, jstring jlog,
+                                        jstring jcwd, jboolean jsync)
+{
+    return spawn_impl(env, jargv, jenvp, jlog, jcwd, jsync, 1);
 }
 
 /*

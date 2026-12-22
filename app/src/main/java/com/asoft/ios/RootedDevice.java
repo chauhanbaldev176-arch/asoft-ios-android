@@ -42,9 +42,26 @@ final class RootedDevice {
     private RootedDevice() {
     }
 
-    /** The port that takes the phone (the ports/ files of this build, or one read from GitHub); null when there is none. */
+    /**
+     * The port that takes the phone: one of the ports/ files of this build or read from GitHub, which always wins; else the
+     * made-up port the person accepted on this phone (MadeUp, MadePort); null when there is none.
+     */
     static PortFile portOf(Phone phone) {
+        PortFile real = realPortOf(phone);
+        return real != null ? real : MadeUp.acceptedFor(phone);
+    }
+
+    /** The port that is a file (this build's, or read from GitHub) for the phone; null when there is none (a made-up port does not count). */
+    static PortFile realPortOf(Phone phone) {
         return PortCatalog.current().find(phone);
+    }
+
+    /**
+     * True when the phone has no port that is a file and none is held back for it (a port on GitHub that needs a newer app, or
+     * a build that carries it): the phone may be offered a made-up port, if it passes the hard floors (MadePort).
+     */
+    static boolean mayMakeUp(Phone phone) {
+        return phone != null && realPortOf(phone) == null && PortCatalog.current().refusalFor(phone) == null;
     }
 
     /** Null when the mode is offered on the phone (it has a port), else the reason for the screen. */
@@ -60,6 +77,11 @@ final class RootedDevice {
         if (refused != null) {
             return refused;
         }
+        if (MadeUp.acceptedFor(phone) != null) {
+            return null;
+        }
+        String floors = MadeUp.refusedFloors(phone);
+        String lacks = floors == null ? "" : " It also lacks what iOS 27 needs of every phone: " + floors + ".";
         PortFile sameModel = null;
         String samePrefix = null;
         for (PortFile p : catalog.ports) {
@@ -72,9 +94,9 @@ final class RootedDevice {
         }
         if (sameModel != null) {
             return "iOS 27 runs on the " + sameModel.name + " (" + sameModel.device + ", " + sameModel.soc + "); this "
-                    + samePrefix + " is " + orQuestion(phone.device) + ", " + orQuestion(phone.soc) + ".";
+                    + samePrefix + " is " + orQuestion(phone.device) + ", " + orQuestion(phone.soc) + "." + lacks;
         }
-        return "Not supported on this phone yet: it is made for " + names(catalog) + ", and this is " + phone.describe() + ".";
+        return "Not supported on this phone yet: it is made for " + names(catalog) + ", and this is " + phone.describe() + "." + lacks;
     }
 
     /** "the A", "the A and the B", "the A, the B and the C", by name ("the Galaxy S25" before "the Galaxy S25 Ultra"). */
@@ -118,6 +140,22 @@ final class RootedDevice {
 
     static boolean fits(Phone phone) {
         return whyNot(phone) == null;
+    }
+
+    /** True when the phone has a port that is a file: the made-up port of an experimental start does not count (onboarding's advice). */
+    static boolean fitsRealPort(Phone phone) {
+        return realPortOf(phone) != null;
+    }
+
+    /** The maker of this phone's SoC (Build.SOC_MANUFACTURER, else ro.soc.manufacturer); "" when it cannot be read. */
+    static String socManufacturer() {
+        if (Build.VERSION.SDK_INT >= 31) {
+            String m = Build.SOC_MANUFACTURER;
+            if (m != null && !m.trim().isEmpty() && !m.equals(Build.UNKNOWN)) {
+                return m.trim();
+            }
+        }
+        return getprop("ro.soc.manufacturer")[0];
     }
 
     /** This phone, read once and kept; a reading whose getprop did not give an answer is not kept. */

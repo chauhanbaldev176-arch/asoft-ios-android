@@ -1,0 +1,304 @@
+{
+  "version": 1,
+  "phones": [
+    {
+      "maker": "Sony",
+      "model": "XQ-DQ54",
+      "device": "XQ-DQ54",
+      "soc": "SM8550",
+      "android": ["17"],
+      "reports": 1,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "ok", "audio": "untested", "wifi": "untested", "calls": "untested", "sms": "untested", "data": "partial", "camera": "untested", "return": "no"},
+      "note": "the reporter calls it very slow"
+    },
+    {
+      "maker": "OnePlus",
+      "model": "CPH2653",
+      "device": "OP5D55L1",
+      "soc": "SM8750",
+      "android": ["16"],
+      "reports": 6,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "ok", "audio": "mixed", "wifi": "ok", "calls": "mixed", "sms": "mixed", "data": "no", "camera": "no", "return": "mixed"},
+      "note": "on crDroid; the reporter says one start in two crashed the phone; the reporter saw picture errors and then a freeze; a later report from the same person says the crashes at the start came from a Magisk module (Yet Another Bootloop Protector) and stopped with it off; one report: the way back ended in a restart and a black screen, then a cold boot"
+    },
+    {
+      "maker": "Xiaomi",
+      "model": "24122RKC7G",
+      "device": "miro",
+      "soc": "SM8750",
+      "android": ["16"],
+      "reports": 1,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "untested", "audio": "ok", "wifi": "ok", "calls": "partial", "sms": "ok", "data": "untested", "camera": "untested", "return": "untested"}
+    },
+    {
+      "maker": "Samsung",
+      "model": "SM-F776U",
+      "device": "b8q",
+      "soc": "SM8850",
+      "android": ["17"],
+      "reports": 1,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "ok", "audio": "partial", "wifi": "untested", "calls": "untested", "sms": "untested", "data": "untested", "camera": "untested", "return": "ok"}
+    },
+    {
+      "maker": "Samsung",
+      "model": "SM-S908U1",
+      "device": "b0q",
+      "soc": "SM8450",
+      "android": ["16"],
+      "reports": 1,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "ok", "audio": "untested", "wifi": "untested", "calls": "untested", "sms": "untested", "data": "untested", "camera": "untested", "return": "ok"},
+      "note": "the reporter calls it very slow"
+    },
+    {
+      "maker": "Xiaomi",
+      "model": "25010PN30G",
+      "device": "xuanyuan",
+      "soc": "SM8750",
+      "android": ["17"],
+      "reports": 2,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "ok", "audio": "untested", "wifi": "partial", "calls": "untested", "sms": "untested", "data": "no", "camera": "no", "return": "partial"},
+      "note": "the way back restarted the phone; one reporter says it booted but froze after 30 s and restarted"
+    },
+    {
+      "maker": "Samsung",
+      "model": "SM-S9010",
+      "device": "r0q",
+      "soc": "SM8450",
+      "android": ["14"],
+      "reports": 1,
+      "status": {"boot": "no", "touch": "untested", "gpu3d": "untested", "audio": "untested", "wifi": "untested", "calls": "untested", "sms": "untested", "data": "untested", "camera": "untested", "return": "untested"}
+    },
+    {
+      "maker": "Samsung",
+      "model": "SM-S937B",
+      "device": "psq",
+      "soc": "SM8750",
+      "android": ["15"],
+      "reports": 2,
+      "status": {"boot": "ok", "touch": "mixed", "gpu3d": "untested", "audio": "no", "wifi": "untested", "calls": "partial", "sms": "partial", "data": "partial", "camera": "no", "return": "ok"},
+      "note": "the reporter calls it very slow"
+    },
+    {
+      "maker": "OnePlus",
+      "model": "CPH2649",
+      "device": "OP5D55L1",
+      "soc": "SM8750",
+      "android": ["16", "17"],
+      "reports": 3,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "mixed", "audio": "mixed", "wifi": "mixed", "calls": "partial", "sms": "untested", "data": "ok", "camera": "no", "return": "mixed"},
+      "note": "an outgoing call rings the other side but stays on calling with no voice, and an incoming call shows nothing; a Wi-Fi with a password would not join, an open one did"
+    },
+    {
+      "maker": "OnePlus",
+      "model": "PJD110",
+      "device": "OP5929L1",
+      "soc": "SM8650",
+      "android": ["16"],
+      "reports": 1,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "ok", "audio": "ok", "wifi": "ok", "calls": "untested", "sms": "untested", "data": "untested", "camera": "no", "return": "ok"}
+    },
+    {
+      "maker": "Samsung",
+      "model": "SM-F976U",
+      "device": "q8q",
+      "soc": "SM8850",
+      "android": ["17"],
+      "reports": 1,
+      "status": {"boot": "ok", "touch": "no", "gpu3d": "ok", "audio": "untested", "wifi": "untested", "calls": "untested", "sms": "untested", "data": "ok", "camera": "untested", "return": "ok"}
+    },
+    {
+      "maker": "",
+      "model": "2510DPC44G",
+      "device": "annibale",
+      "soc": "SM8750",
+      "android": ["17"],
+      "reports": 1,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "ok", "audio": "ok", "wifi": "partial", "calls": "untested", "sms": "untested", "data": "partial", "camera": "untested", "return": "ok"}
+    },
+    {
+      "maker": "Xiaomi",
+      "model": "24069RA21C",
+      "device": "peridot",
+      "soc": "SM8635",
+      "android": ["17"],
+      "reports": 1,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "partial", "audio": "no", "wifi": "ok", "calls": "untested", "sms": "untested", "data": "untested", "camera": "untested", "return": "partial"}
+    },
+    {
+      "maker": "Samsung",
+      "model": "SM-F731B",
+      "device": "b5q",
+      "soc": "SM8550",
+      "android": ["17"],
+      "reports": 1,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "untested", "audio": "untested", "wifi": "untested", "calls": "untested", "sms": "untested", "data": "untested", "camera": "untested", "return": "ok"}
+    },
+    {
+      "maker": "Samsung",
+      "model": "SM-S901E",
+      "device": "r0q",
+      "soc": "SM8450",
+      "android": ["16"],
+      "reports": 3,
+      "status": {"boot": "ok", "touch": "partial", "gpu3d": "no", "audio": "ok", "wifi": "no", "calls": "partial", "sms": "untested", "data": "partial", "camera": "untested", "return": "ok"}
+    },
+    {
+      "maker": "Xiaomi",
+      "model": "24129PN74G",
+      "device": "dada",
+      "soc": "SM8750",
+      "android": ["17"],
+      "reports": 1,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "no", "audio": "untested", "wifi": "ok", "calls": "untested", "sms": "untested", "data": "ok", "camera": "untested", "return": "ok"}
+    },
+    {
+      "maker": "Xiaomi",
+      "model": "24115RA8EG",
+      "device": "amethyst",
+      "soc": "SM7635",
+      "android": ["16"],
+      "reports": 2,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "no", "audio": "no", "wifi": "ok", "calls": "untested", "sms": "untested", "data": "mixed", "camera": "untested", "return": "mixed"},
+      "note": "the way back restarted the phone"
+    },
+    {
+      "maker": "Xiaomi",
+      "model": "24117RK2CG",
+      "device": "zorn",
+      "soc": "SM8650",
+      "android": ["16"],
+      "reports": 1,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "ok", "audio": "no", "wifi": "ok", "calls": "partial", "sms": "ok", "data": "partial", "camera": "no", "return": "partial"}
+    },
+    {
+      "maker": "Nubia",
+      "model": "NX741J",
+      "device": "PQ85A01",
+      "soc": "SM8850",
+      "android": ["16"],
+      "reports": 1,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "partial", "audio": "partial", "wifi": "ok", "calls": "no", "sms": "no", "data": "no", "camera": "untested", "return": "ok"}
+    },
+    {
+      "maker": "OnePlus",
+      "model": "CPH2655",
+      "device": "OP5D55L1",
+      "soc": "SM8750",
+      "android": ["16"],
+      "reports": 1,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "ok", "audio": "ok", "wifi": "ok", "calls": "no", "sms": "ok", "data": "ok", "camera": "untested", "return": "no"}
+    },
+    {
+      "maker": "Xiaomi",
+      "model": "25091RP04G",
+      "device": "piano",
+      "soc": "SM8750P",
+      "android": ["17"],
+      "reports": 1,
+      "status": {"boot": "ok", "touch": "no", "gpu3d": "ok", "audio": "untested", "wifi": "untested", "calls": "untested", "sms": "untested", "data": "untested", "camera": "untested", "return": "no"}
+    },
+    {
+      "maker": "",
+      "model": "A069P",
+      "device": "FroggerPro",
+      "soc": "SM7750",
+      "android": ["17"],
+      "reports": 1,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "untested", "audio": "ok", "wifi": "untested", "calls": "untested", "sms": "untested", "data": "untested", "camera": "untested", "return": "ok"}
+    },
+    {
+      "maker": "Samsung",
+      "model": "SM-S948U1",
+      "device": "m3q",
+      "soc": "SM8850",
+      "android": ["17"],
+      "reports": 1,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "partial", "audio": "ok", "wifi": "ok", "calls": "no", "sms": "untested", "data": "ok", "camera": "no", "return": "ok"}
+    },
+    {
+      "maker": "Xiaomi",
+      "model": "25053PC47G",
+      "device": "onyx",
+      "soc": "SM8735",
+      "android": ["16"],
+      "reports": 1,
+      "status": {"boot": "no", "touch": "untested", "gpu3d": "untested", "audio": "untested", "wifi": "untested", "calls": "untested", "sms": "untested", "data": "untested", "camera": "untested", "return": "untested"}
+    },
+    {
+      "maker": "OnePlus",
+      "model": "CPH2731",
+      "device": "marble",
+      "soc": "SM7475",
+      "android": ["16"],
+      "reports": 1,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "untested", "audio": "ok", "wifi": "ok", "calls": "untested", "sms": "untested", "data": "ok", "camera": "untested", "return": "ok"}
+    },
+    {
+      "maker": "Samsung",
+      "model": "SM-S938B",
+      "device": "pa3q",
+      "soc": "SM8750",
+      "android": ["17"],
+      "reports": 1,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "ok", "audio": "ok", "wifi": "ok", "calls": "no", "sms": "no", "data": "no", "camera": "no", "return": "ok"},
+      "note": "the reporter wrote later that mobile data worked after a second restart"
+    },
+    {
+      "maker": "Samsung",
+      "model": "SM-F966U1",
+      "device": "q7q",
+      "soc": "SM8750",
+      "android": ["17"],
+      "reports": 2,
+      "status": {"boot": "ok", "touch": "mixed", "gpu3d": "mixed", "audio": "ok", "wifi": "untested", "calls": "untested", "sms": "untested", "data": "ok", "camera": "untested", "return": "ok"},
+      "note": "on the Fold7 iOS showed on the inner screen while touch worked only on the outer one"
+    },
+    {
+      "maker": "Xiaomi",
+      "model": "25053PC47I",
+      "device": "onyx",
+      "soc": "SM8735",
+      "android": ["17"],
+      "reports": 1,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "untested", "audio": "partial", "wifi": "no", "calls": "untested", "sms": "untested", "data": "untested", "camera": "no", "return": "ok"}
+    },
+    {
+      "maker": "OnePlus",
+      "model": "CPH2747",
+      "device": "OP611FL1",
+      "soc": "SM8850",
+      "android": ["16"],
+      "reports": 1,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "untested", "audio": "ok", "wifi": "untested", "calls": "untested", "sms": "untested", "data": "untested", "camera": "no", "return": "partial"},
+      "note": "the way back ended in the fail-safe restart: Android's audioserver did not come back in time (F-17)"
+    },
+    {
+      "maker": "Samsung",
+      "model": "SM-S928B",
+      "device": "e3q",
+      "soc": "SM8650",
+      "android": ["16"],
+      "reports": 1,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "ok", "audio": "untested", "wifi": "untested", "calls": "no", "sms": "no", "data": "no", "camera": "no", "return": "ok"}
+    },
+    {
+      "maker": "Samsung",
+      "model": "SM-S948B",
+      "device": "m3q",
+      "soc": "SM8850",
+      "android": ["17"],
+      "reports": 1,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "ok", "audio": "partial", "wifi": "ok", "calls": "ok", "sms": "untested", "data": "untested", "camera": "untested", "return": "untested"}
+    },
+    {
+      "maker": "Xiaomi",
+      "model": "24069PC21I",
+      "device": "peridot",
+      "soc": "SM8635",
+      "android": ["16"],
+      "reports": 1,
+      "status": {"boot": "ok", "touch": "ok", "gpu3d": "partial", "audio": "untested", "wifi": "partial", "calls": "untested", "sms": "untested", "data": "partial", "camera": "untested", "return": "partial"},
+      "note": "the way back needed a restart of the phone; Wi-Fi joined but had no internet"
+    }
+  ]
+}

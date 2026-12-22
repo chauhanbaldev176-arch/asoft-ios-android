@@ -16,7 +16,7 @@ import java.util.Map;
 final class HostedSetupText {
     private HostedSetupText() {}
 
-    /** The small label beside iOS 27's name on the home screen and in Set up: it runs on the phone itself, not in an emulator. */
+    /** The small label beside iOS 27's name on the home screen and in Set up: its code runs on the phone's CPU untranslated (no QEMU). */
     static final String NATIVE_TAG = "Native";
 
     /** The panel's line under the name: what "native" means here, and that it is experimental. */

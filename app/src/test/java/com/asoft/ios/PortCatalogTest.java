@@ -21,6 +21,9 @@ public class PortCatalogTest {
     }
 
     private static final String S25 = "device/samsung/pa3q/port.toml";
+    private static final String S23U = "device/samsung/dm3q/port.toml";
+    private static final String PHONE2 = "device/nothing/Pong/port.toml";
+    private static final String A3PRO = "device/nothing/Asteroids/port.toml";
     private static final String S24 = "device/samsung/e3q/port.toml";
     private static final String S26U = "device/samsung/m3q/port.toml";
     private static final String S25BASE = "device/samsung/pa1q/port.toml";
@@ -50,7 +53,7 @@ public class PortCatalogTest {
     public void theBuiltInCatalogHasNoProblems() {
         PortCatalog c = PortCatalog.builtin();
         assertEquals(c.problems.toString(), 0, c.problems.size());
-        assertEquals(Arrays.asList(S24, S26U, S25BASE, S25), paths(c));
+        assertEquals(Arrays.asList(A3PRO, PHONE2, S23U, S24, S26U, S25BASE, S25), paths(c));
     }
 
     // ---- the gate ----
@@ -64,7 +67,16 @@ public class PortCatalogTest {
         assertNull(RootedDevice.whyNot(phone("SM-S931B", "pa1q", "SM8750")));
         assertNull(RootedDevice.whyNot(phone("SM-S948B", "m3q", "SM8850")));
         assertNotNull(RootedDevice.whyNot(phone("SM-S948B", "m3q", "SM8750")));
-        assertNotNull(RootedDevice.whyNot(phone("SM-S918B", "dm3q", "SM8550")));
+        assertNull(RootedDevice.whyNot(phone("SM-S918B", "dm3q", "SM8550")));
+        assertNotNull(RootedDevice.whyNot(phone("SM-S918B", "dm3q", "SM8650")));
+        assertNotNull(RootedDevice.whyNot(phone("SM-S911B", "dm1q", "SM8550")));
+        assertNull(RootedDevice.whyNot(phone("A059P", "Asteroids", "SM7635")));
+        assertNull(RootedDevice.whyNot(phone("A059", "Asteroids", "SM7635")));
+        assertNotNull(RootedDevice.whyNot(phone("A059P", "Asteroids", "SM7675")));
+        // the Phone (2), as sold everywhere and in India
+        assertNull(RootedDevice.whyNot(phone("A065", "Pong", "SM8475")));
+        assertNull(RootedDevice.whyNot(phone("AIN065", "Pong", "SM8475")));
+        assertNotNull(RootedDevice.whyNot(phone("A065", "Pong", "SM8450")));
         assertNotNull(RootedDevice.whyNot(phone("SM-S937B", "pa3q", "SM8750")));
         assertNotNull(RootedDevice.whyNot(phone("SM-S938B", "pa3q", "SM8650")));
         assertNotNull(RootedDevice.whyNot(phone("Pixel 9 Pro", "caiman", "Tensor G4")));
@@ -106,8 +118,9 @@ public class PortCatalogTest {
                 .replace("uses       = [\"vendor/samsung-oneui/rom\", \"soc/qcom/_family\"]", "uses       = []");
         all.put("device/zz/plainx/port.toml", plain);
         PortCatalog c = PortCatalog.of(PortFiles.schema(), all);
-        assertEquals(1, c.ports.size());
-        assertEquals("device/zz/plainx/port.toml", c.ports.get(0).path);
+        // the two Nothing phones use the SoC layer only, so a broken One UI layer leaves them too
+        assertEquals(Arrays.asList(A3PRO, PHONE2, "device/zz/plainx/port.toml"), paths(c));
+        assertNotNull(c.find(phone("A059P", "Asteroids", "SM7635")));
         assertNull(c.find(phone("SM-S938B", "pa3q", "SM8750")));
         assertNull(c.find(phone("SM-S928B", "e3q", "SM8650")));
         assertNotNull(c.find(phone("ZZ-1X", "plainx", "SM8750")));
@@ -118,7 +131,7 @@ public class PortCatalogTest {
             uses += p.contains("uses vendor/samsung-oneui/rom, which is not there") ? 1 : 0;
         }
         assertTrue(c.problems.toString(), layerNamed);
-        assertEquals("each phone that uses the layer says so", PortFiles.devices().size(), uses);
+        assertEquals("each phone that uses the layer says so", 5, uses);
     }
 
     @Test
@@ -126,7 +139,7 @@ public class PortCatalogTest {
         Map<String, String> all = new LinkedHashMap<>(PortFiles.all());
         all.put(S25, PortFiles.text(S25).replace("bind_nas   = 69", "bind_nas   = 700"));
         PortCatalog c = PortCatalog.of(PortFiles.schema(), all);
-        assertEquals(Arrays.asList(S24, S26U, S25BASE), paths(c));
+        assertEquals(Arrays.asList(A3PRO, PHONE2, S23U, S24, S26U, S25BASE), paths(c));
         assertEquals(c.problems.toString(), 1, c.problems.size());
         assertTrue(c.problems.get(0), c.problems.get(0).startsWith(S25 + ": [modem] bind_nas is 700"));
     }
@@ -160,7 +173,7 @@ public class PortCatalogTest {
 
     @Test
     public void theReasonNamesThePortsPhones() throws IOException {
-        assertTrue(RootedDevice.whyNot(phone("SM-S918B", "dm3q", "SM8550")).contains("the Galaxy S24 Ultra, the Galaxy S25, the Galaxy S25 Ultra and the Galaxy S26 Ultra"));
+        assertTrue(RootedDevice.whyNot(phone("SM-S911B", "dm1q", "SM8550")).contains("the Galaxy S23 Ultra, the Galaxy S24 Ultra, the Galaxy S25, the Galaxy S25 Ultra, the Galaxy S26 Ultra, the Phone (2) and the Phone (3a) Pro"));
         assertEquals("iOS 27 runs on the Galaxy S25 Ultra (pa3q, SM8750); this SM-S938 is pa3qxx, SM8750.",
                 RootedDevice.whyNot(phone("SM-S938B", "pa3qxx", "SM8750")));
     }
@@ -181,6 +194,26 @@ public class PortCatalogTest {
         assertEquals(Arrays.asList("1080", "2340", "120", "3"), Arrays.asList(s25.conf.get("panel.width"),
                 s25.conf.get("panel.height"), s25.conf.get("panel.hz"), s25.conf.get("panel.scale")));
         assertTrue(s25.conf.bytes().length <= PortConf.MAX_BYTES);
+    }
+
+    @Test
+    public void thePhone2SaysWhatItsRequestShowedAndTakesNothingOfOneUi() {
+        PortFile p = RootedDevice.portOf(phone("AIN065", "Pong", "SM8475"));
+        assertNotNull(p);
+        assertEquals("1", p.conf.get("port.format"));
+        assertEquals("", p.conf.get("thermal.zone_skin"));
+        assertEquals("390,420,440,460,500", p.conf.get("thermal.skin"));
+        assertEquals("cpu-,cpuss-", p.conf.get("thermal.zone_cpu"));
+        assertEquals("1.0", p.conf.get("bluetooth.hidl_max"));
+        assertEquals("hidl", p.conf.get("wifi.supplicant"));
+        assertEquals("/sys/kernel/gpu/gpu_max_clock", p.conf.get("clocks.gpu_cap"));
+        assertEquals(Arrays.asList("1080", "2412", "120", "3"), Arrays.asList(p.conf.get("panel.width"),
+                p.conf.get("panel.height"), p.conf.get("panel.hz"), p.conf.get("panel.scale")));
+        for (String none : new String[] {"thermal.case_board", "thermal.case_charger", "battery.charge_limit", "touch.wake_dir",
+                "clocks.cpu_limit_dir", "watchdog.devices", "back.zygote_extra", "bluetooth.address_file"}) {
+            assertEquals(none, "", p.conf.get(none));
+        }
+        assertTrue(p.conf.bytes().length <= PortConf.MAX_BYTES);
     }
 
     /** The layer files of ports/ and the given port files (path, text, path, text ...). */

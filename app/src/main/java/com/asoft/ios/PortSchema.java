@@ -19,6 +19,13 @@ final class PortSchema {
     /** Which kind of file is being checked. */
     enum Kind { DEVICE, LAYER }
 
+    /**
+     * The highest format this build reads: a file's [port] format (a layer's [layer] format) may be 1 up to this. A key marked
+     * since = N in the schema is only for files of format N or higher. Whatever is above this is not read, and the person is told
+     * to update the app (PortCatalog).
+     */
+    static final int FORMAT = 2;
+
     /** What a key of a data table is for. A write role names something root writes to, so it must say where (a pattern). */
     static final List<String> ROLES = Collections.unmodifiableList(Arrays.asList("id", "number", "limit", "zone-type",
             "input-name", "service-name", "package-name", "device-node", "hal-select", "read-temp", "read-node", "read-dir",
@@ -44,6 +51,8 @@ final class PortSchema {
         final Object defaultValue;
         final String order;
         final String review;
+        /** The lowest format whose files may have this key (1 for every key that came with the first format). */
+        final int since;
         /** True for a key of a table of scope both: the strings may not hold .. or //. */
         final boolean data;
 
@@ -76,6 +85,11 @@ final class PortSchema {
             order = o instanceof String ? (String) o : null;
             Object v = spec.get("review");
             review = v instanceof String ? (String) v : null;
+            Object sn = spec.get("since");
+            if (sn != null && (!(sn instanceof Long) || (Long) sn < 1 || (Long) sn > FORMAT)) {
+                throw new IllegalArgumentException("[" + table + "." + key + "] since is a whole number from 1 to " + FORMAT);
+            }
+            since = sn == null ? 1 : ((Long) sn).intValue();
             if (role != null && !ROLES.contains(role)) {
                 throw new IllegalArgumentException("[" + table + "." + key + "] has the role " + role + ", not one of "
                         + String.join(", ", ROLES));
@@ -113,7 +127,7 @@ final class PortSchema {
 
     private static final List<String> TYPES = Arrays.asList("string", "int", "strings", "ints");
     private static final List<String> ALLOWED = Arrays.asList("type", "required", "values", "min", "max", "item_min",
-            "item_max", "pattern", "role", "default", "order", "review");
+            "item_max", "pattern", "role", "default", "order", "review", "since");
     private static final List<String> SCOPES = Arrays.asList("device", "layer", "both");
 
     /** Table name to whether the table must be there (in a file of the kind its scope names). */
@@ -208,6 +222,17 @@ final class PortSchema {
         return out;
     }
 
+    /** The format @doc says ([port] format of a device file, [layer] format of a layer file); 1 when it says none that is a number. */
+    static int formatOf(PortToml.Doc doc, Kind kind) {
+        return formatOf(doc.table(kind == Kind.DEVICE ? "port" : "layer"));
+    }
+
+    /** The same from the table that holds the format ([port] or [layer]); null: 1. */
+    static int formatOf(Map<String, Object> head) {
+        Object f = head == null ? null : head.get("format");
+        return f instanceof Long && (Long) f >= 1 && (Long) f <= FORMAT ? ((Long) f).intValue() : 1;
+    }
+
     /** What is wrong with @doc as a device file under this format, one sentence each; empty when nothing is. */
     List<String> check(PortToml.Doc doc) {
         return check(doc, Kind.DEVICE);
@@ -221,6 +246,7 @@ final class PortSchema {
             bad.add("keys before the first table: " + String.join(", ", root.keySet()) + " (they belong in a table)");
         }
         String mine = kind == Kind.DEVICE ? "device" : "layer";
+        int format = formatOf(doc, kind);
         for (String name : doc.tables.keySet()) {
             if (name.isEmpty()) {
                 continue;
@@ -248,6 +274,9 @@ final class PortSchema {
             for (String key : got.keySet()) {
                 if (!known.containsKey(key)) {
                     bad.add("[" + t.getKey() + "] " + key + " is not a key of this format");
+                } else if (known.get(key).since > format) {
+                    bad.add("[" + t.getKey() + "] " + key + " is a key of format " + known.get(key).since + " and the file says format "
+                            + format);
                 }
             }
             for (Field f : known.values()) {

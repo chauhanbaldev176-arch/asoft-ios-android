@@ -37,10 +37,10 @@ test_T104() {
   _pf_refused empty "bin/port.conf is not usable (the file is empty)"
   pf_fresh
   pc_set thermal.skin '430 450'
-  _pf_refused bad_value "bin/port.conf is not usable (line 15: a character in the value"
+  _pf_refused bad_value "bin/port.conf is not usable (line 16: a character in the value"
   pf_fresh
   printf 'thermal.skin_hyst=20\n' >> "$STAGE/bin/port.conf"
-  _pf_refused twice "bin/port.conf is not usable (line 58: the key thermal.skin_hyst is there twice"
+  _pf_refused twice "bin/port.conf is not usable (line 59: the key thermal.skin_hyst is there twice"
   pf_fresh
   printf 'port.id=samsung/pa3q\r\n' > "$TW/crlf.conf"
   cat "$TW/crlf.conf" > "$STAGE/bin/port.conf"
@@ -76,14 +76,19 @@ test_T104() {
   pf_fresh
   ph_port s24
   _pf_refused s25_with_s24_file "port.conf is for another phone"
-  # the format: another one is refused, none is read as 1; an unknown key is ignored (the answer is the same)
+  # the format: 1 and 2 are read, another one is refused, none is read as 1; an unknown key is ignored (the answer is the same)
   pf_fresh
   run_pf
   assert_rc 0
   _good_answer=$OUT
   pf_fresh
   pc_set port.format 2
-  _pf_refused format_2 "port.conf has format 2 and these scripts read format 1; update the app"
+  run_pf
+  assert_rc 0 "format 2"
+  assert_eq "$_good_answer" "$OUT" "format 2: the same answer"
+  pf_fresh
+  pc_set port.format 3
+  _pf_refused format_3 "port.conf has format 3 and these scripts read formats 1 and 2; update the app"
   pf_fresh
   pc_del port.format
   run_pf
@@ -122,7 +127,7 @@ test_T105() {
     sess_phone
     case $_how in
       missing) rm -f "$STAGE/bin/port.conf"; _w="the stage has no port.conf" ;;
-      bad) pc_set thermal.skin 'x y'; _w="bin/port.conf is not usable (line 15: " ;;
+      bad) pc_set thermal.skin 'x y'; _w="bin/port.conf is not usable (line 16: " ;;
       other) pc_set port.soc SM8650; _w="port.conf is for another phone" ;;
       link) rm -f "$STAGE/bin/port.conf"; ln -s "$TESTS/golden-s25.port.conf" "$STAGE/bin/port.conf"; _w="not a regular file of root's" ;;
     esac
@@ -148,7 +153,7 @@ test_T106() {
   cmp -s "$STAGE/bin/port.conf" "$STAGE/session/port.conf" || fail "session/port.conf is not the stage's file"
   assert_mode "$STAGE/control/port.conf" 600
   assert_mode "$STAGE/session/port.conf" 600
-  assert_contains "$OUT" "port.conf samsung/pa3q is copied to control/ and session/ (57 keys)"
+  assert_contains "$OUT" "port.conf samsung/pa3q is copied to control/ and session/ (58 keys)"
   assert_not_contains "$OUT" "do not know"
   assert_not_contains "$OUT" "is empty; what it names is skipped"
   assert_not_contains "$OUT" "is not in the file"
@@ -160,7 +165,7 @@ test_T106() {
   assert_rc 0
   assert_contains "$OUT" "keys these scripts do not know are ignored: zz.unknown yy.other"
   cmp -s "$STAGE/bin/port.conf" "$STAGE/session/port.conf" || fail "session/port.conf differs"
-  assert_eq 59 "$(wc -l < "$STAGE/session/port.conf" | tr -d ' ')"
+  assert_eq 60 "$(wc -l < "$STAGE/session/port.conf" | tr -d ' ')"
   # the copy is made before anything of Android is touched: the stage's folder after a session that could not
   # start has no half copy left to trust (a session that stops early rebuilds control/ and session/ next time)
   sess_reset
@@ -354,19 +359,43 @@ test_T109() {
 reg T-109 session_port_clock_keys
 
 test_T110() {
-  # watchdog.devices: empty and absent: nothing is fed, no feeder is started, nothing is recorded; one line says so
+  # watchdog.devices: empty and absent (the port the app makes up): what system_server holds of the two usual names is
+  # recorded and fed, nothing else; one line says so
   for _how in empty absent; do
     sess_reset
     sess_phone
     if [ $_how = empty ]; then pc_set watchdog.devices ''; else pc_del watchdog.devices; fi
     run_sess
     assert_rc 0 "$_how"
+    assert_file_eq "$STAGE/control/softdog_nodes" "/dev/watchdog"
+    assert_trace_order '^PROP ctl.stop zygote$' '^WRITE /dev/watchdog V$' '^SPAWN feeder '
+    assert_no_trace '^WRITE /dev/softdog' "$_how"
+    assert_contains "$OUT" "no watchdog device is named in the port file; system_server held /dev/watchdog : fed" "$_how"
+  done
+  # ... and a phone whose system_server holds neither: nothing is fed, no feeder is started, nothing is recorded
+  for _how in empty absent; do
+    sess_reset
+    sess_phone
+    rm -f "$T/proc/1500/fd/3"
+    if [ $_how = empty ]; then pc_set watchdog.devices ''; else pc_del watchdog.devices; fi
+    run_sess
+    assert_rc 0 "$_how"
     assert_no_trace '^WRITE /dev/(watchdog|softdog)' "$_how"
     assert_no_trace '^SPAWN feeder ' "$_how"
     assert_eq 0 "$(size_of "$STAGE/control/softdog_nodes")" "$_how: nothing recorded"
-    assert_contains "$OUT" "no watchdog device is named in the port file: none is fed and no feeder is started" "$_how"
+    assert_contains "$OUT" "no watchdog device is named in the port file and system_server held none: none is fed and no feeder is started" "$_how"
     assert_trace_order '^SPAWN stop-loop ' '^SPAWN usb-watch ' '^SPAWN inner '
   done
+  # a held node whose name is not /dev/<name> is not taken by the search
+  sess_reset
+  sess_phone
+  rm -f "$T/proc/1500/fd/3"
+  put_link '/dev/watchdog/x' "$T/proc/1500/fd/3"
+  pc_set watchdog.devices ''
+  run_sess
+  assert_rc 0
+  assert_eq 0 "$(size_of "$STAGE/control/softdog_nodes")" "odd name: nothing recorded"
+  assert_no_trace '^SPAWN feeder '
   # one device only: that one is fed and recorded, the other is not
   sess_reset
   sess_phone
@@ -405,9 +434,9 @@ test_T110() {
   pc_set watchdog.devices /dev/ab,/etc/x
   run_sess
   assert_rc 0
-  assert_no_trace '^WRITE /dev/'
-  assert_no_trace '^SPAWN feeder '
-  assert_contains "$OUT" "port.conf: no watchdog device is named; none is fed"
+  assert_trace_count '^WRITE /dev/watchdog V$' 1
+  assert_no_trace '^WRITE /dev/(ab|softdog)'
+  assert_contains "$OUT" "port.conf: no watchdog device is named; only what system_server holds of /dev/watchdog and /dev/softdog is fed"
 }
 reg T-110 session_port_watchdog_key
 

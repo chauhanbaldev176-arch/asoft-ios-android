@@ -267,4 +267,26 @@ public class RootedLogsTest {
         assertEquals("sideways", RootedLogs.returnLine("sideways"));
         assertEquals("INPLACE", RootedLogs.returnLine("INPLACE"));
     }
+
+    @Test
+    public void theOneFileTakesTheNewestSessionsTheKernelAndSaysWhatWasNotRead() {
+        List<RootedLogs.Log> logs = RootedLogs.list(Arrays.asList("log session 10 1", "log start 5 1", "log xnuhost-3 1 3",
+                "log xnuhost-2 1 2", "log xnuhost-1 1 1"), null);
+        assertEquals(Arrays.asList("session", "start", "xnuhost-3", "xnuhost-2", "kernel"), RootedLogs.toShare(logs));
+        assertEquals(Arrays.asList("kernel"), RootedLogs.toShare(RootedLogs.list(null, null)));
+        StringBuilder b = new StringBuilder("head\n");
+        RootedLogs.section(b, "start", RootedLogs.piece(Arrays.asList("chunk start 100 40 100"), Arrays.asList("a", "b")), null);
+        RootedLogs.section(b, "kernel", null, "no such log");
+        assertEquals("head\n\n========== The start (its end: from byte 40 of 100) ==========\na\nb\n"
+                + "\n========== The phone's kernel ==========\n(not read: no such log)\n", b.toString());
+    }
+
+    @Test
+    public void thePhonesOwnNumbersAreTakenOut() {
+        assertEquals("cmdline: androidboot.serialno=<number> androidboot.mode=normal",
+                RootedLogs.withoutSerials("cmdline: androidboot.serialno=00112233AB androidboot.mode=normal"));
+        assertEquals("usb: SerialNumber: <number>", RootedLogs.withoutSerials("usb: SerialNumber: ABCDEF123456"));
+        assertEquals("IMEI1: <number>, imei = <number>", RootedLogs.withoutSerials("IMEI1: 350000000000001, imei = 350000000000002"));
+        assertEquals("gpu: chip 0x7030002, serial8250: ttyS0", RootedLogs.withoutSerials("gpu: chip 0x7030002, serial8250: ttyS0"));
+    }
 }

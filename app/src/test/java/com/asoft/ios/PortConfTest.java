@@ -313,7 +313,7 @@ public class PortConfTest {
             {"[bluetooth]\naddress_file = \"/etc/bt\"\n", "[bluetooth] address_file"},
             {"[bluetooth]\nhal = \"aidl\"\n", "[bluetooth] hal: \"aidl\" is not one of hidl"},
             {"[wifi]\ninterface = \"wlan 0\"\n", "[wifi] interface"},
-            {"[wifi]\nsupplicant = \"hidl\"\n", "[wifi] supplicant"},
+            {"[wifi]\nsupplicant = \"wext\"\n", "[wifi] supplicant: \"wext\" is not one of aidl, hidl"},
             {"[thermal]\nzone_cpu = [\"CPU-\"]\n", "[thermal] zone_cpu"},
             {"[thermal]\ncase_board = \"/sys/class/x/../y\"\n", "[thermal] case_board"},
             {"[sensors]\nals_scale = 0\n", "at least 1 is needed"},
@@ -419,6 +419,7 @@ public class PortConfTest {
         assertEquals("heavy,trapping,sleeping", d.get("thermal.skin_step_from"));
         assertEquals("100,100,100,100", d.get("thermal.step_util"));
         assertEquals("", d.get("thermal.heat"));
+        assertEquals("no zone is the case's sensor unless a port says so", "", d.get("thermal.zone_skin"));
         assertEquals("5", d.get("thermal.heat_hyst"));
         assertEquals("1000", d.get("sensors.als_scale"));
         assertEquals("hidl", d.get("bluetooth.hal"));

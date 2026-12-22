@@ -1203,12 +1203,12 @@ pf_args() {
 # port_load reads it). An empty key and a key that is not there both mean: this phone has no such thing, and the
 # feature is skipped with one log line. Nothing here names a phone.
 
-# port_known <key>: a key of the table of format 1 (an unknown key is ignored and named once in the log)
+# port_known <key>: a key of the table of formats 1 and 2 (an unknown key is ignored and named once in the log)
 port_known() {
   case $1 in
     port.format|port.id|port.device|port.soc) ;;
     panel.width|panel.height|panel.hz|panel.scale) ;;
-    thermal.zone_cpu|thermal.zone_gpu|thermal.zone_ddr|thermal.zone_xo|thermal.case_board|thermal.case_charger) ;;
+    thermal.zone_cpu|thermal.zone_gpu|thermal.zone_ddr|thermal.zone_xo|thermal.zone_skin|thermal.case_board|thermal.case_charger) ;;
     thermal.skin|thermal.skin_hyst|thermal.skin_on_power|thermal.soc|thermal.soc_hyst|thermal.battery) ;;
     thermal.battery_hyst|thermal.skin_step_from|thermal.step_util|thermal.heat|thermal.heat_hyst) ;;
     battery.cycle_node|battery.charge_limit|brightness.halve_at|sensors.als_name|sensors.als_scale) ;;
@@ -1269,8 +1269,8 @@ pf_port() {
   fi
   regular_roots "$pt_f" || pf_refuse "bin/port.conf is not a regular file of root's; set the mode up again"
   port_load "$pt_f" || pf_refuse "bin/port.conf is not usable ($PORT_ERR); set the mode up again"
-  if port_has port.format && [ "$(port_get port.format)" != 1 ]; then
-    pf_refuse "port.conf has format $(port_get port.format) and these scripts read format 1; update the app"
+  if port_has port.format && [ "$(port_get port.format)" != 1 ] && [ "$(port_get port.format)" != 2 ]; then
+    pf_refuse "port.conf has format $(port_get port.format) and these scripts read formats 1 and 2; update the app"
   fi
   pt_dev=$(getprop ro.product.device)
   pt_soc=$(getprop ro.soc.model)
@@ -1312,7 +1312,7 @@ port_prepare_wd() {
     fi
   done
   WD_ITEMS=${WD_ITEMS# }
-  if [ -z "$WD_ITEMS" ]; then say "port.conf: no watchdog device is named; none is fed"; fi
+  if [ -z "$WD_ITEMS" ]; then say "port.conf: no watchdog device is named; only what system_server holds of /dev/watchdog and /dev/softdog is fed"; fi
   return 0
 }
 
@@ -1656,6 +1656,57 @@ base_usb() {
   say "baseline usb: adb=$bu_adb config='$bu_cfg' controller='$bu_ctl' repair=$bu_rep"
 }
 
+# home_pkg_ok <name>: a plain package name for the home app: letters, digits, _ and dots, 2 to 7 parts each starting
+# with a letter, and not `android` (the chooser)
+home_pkg_ok() {
+  case $1 in ''|.*|*.|*..*|android) return 1 ;; esac
+  case $1 in *[!A-Za-z0-9_.]*) return 1 ;; esac
+  hp_r=$1
+  hp_c=0
+  while [ -n "$hp_r" ]; do
+    hp_s=${hp_r%%.*}
+    case $hp_r in
+      *.*) hp_r=${hp_r#*.} ;;
+      *) hp_r= ;;
+    esac
+    case $hp_s in
+      [A-Za-z]*) ;;
+      *) return 1 ;;
+    esac
+    hp_c=$((hp_c + 1))
+  done
+  [ $hp_c -ge 2 ] && [ $hp_c -le 7 ]
+}
+
+# base_home: base/launcher (R-6.14a): the package of the home app, for the return's "Android is up" check. Both
+# commands need the framework and can hang: a timeout is an empty answer. Never a reason to stop the start.
+base_home() {
+  bh_f=$CONTROL/base/launcher
+  rm -f "$bh_f" 2> /dev/null
+  bh_v=
+  bh_src=
+  bh_a=$(timeout 10 cmd role get-role-holders --user 0 android.app.role.HOME 2> /dev/null \
+    | awk 'NR == 1 { sub(/\r$/, ""); sub(/^[ \t]+/, ""); sub(/[ \t]+$/, ""); print }')
+  if home_pkg_ok "$bh_a"; then
+    bh_v=$bh_a
+    bh_src="the HOME role holder"
+  else
+    bh_b=$(timeout 10 cmd package resolve-activity --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME 2> /dev/null \
+      | awk '{ sub(/\r$/, "") } NF { l = $0 } END { sub(/^[ \t]+/, "", l); sub(/[ \t]+$/, "", l); i = index(l, "/"); if (i > 0) l = substr(l, 1, i - 1); print l }')
+    if home_pkg_ok "$bh_b"; then
+      bh_v=$bh_b
+      bh_src="the HOME activity the package manager resolves"
+    fi
+  fi
+  if [ -n "$bh_v" ] && { printf '%s\n' "$bh_v" > "$bh_f"; } 2> /dev/null; then
+    say "baseline home app: $bh_v (from $bh_src)"
+  else
+    rm -f "$bh_f" 2> /dev/null
+    say "baseline home app: none found (no plain package name from the HOME role or the HOME activity); nothing recorded"
+  fi
+  return 0
+}
+
 # write_baseline: everything of R-6.9 while Android is whole
 write_baseline() {
   wb_b=$CONTROL/base
@@ -1675,6 +1726,7 @@ write_baseline() {
   done
   base_clocks
   base_usb
+  base_home
   say "baseline boot id: $BOOT_ID"
   say "baseline SELinux: $(cat "$wb_b/selinux")"
   say "baseline daemon pids: $(tr '
@@ -1698,7 +1750,7 @@ step_one() {
     rm -f "$STAGE/logs/$s1_f"
   done
   # why the last session came back is that session's (R-7.40a): a new session starts without it
-  rm -f "$STAGE/return.cause"
+  rm -f "$STAGE/return.cause" "$STAGE/return.run"
   rm -rf "$SESS" "$CONTROL"
   # the Data store is the app's own folder (R-14.1): never made or changed here
   s1_list="$CONTROL/base $CONTROL/keys $SESS/tmp"
@@ -1841,16 +1893,22 @@ start_bootscreen() {
   return 0
 }
 
-# record_softdog_nodes: R-6.6.2, before system_server's descriptors vanish
+# record_softdog_nodes: R-6.6.2, before system_server's descriptors vanish. A port file that names no watchdog device
+# (the port the app makes up for a phone without one) leaves the search to the two usual names: what system_server
+# holds of them is recorded and fed, so that the phone's software watchdog does not run out under the guest (R-15.7).
 record_softdog_nodes() {
   rs_all=
+  rs_names=$WD_ITEMS
+  if [ -z "$rs_names" ]; then rs_names="/dev/watchdog /dev/softdog"; fi
   for rs_pid in $(pidof system_server 2> /dev/null); do
     for rs_fd in "$TR/proc/$rs_pid/fd"/*; do
       [ -L "$rs_fd" ] || continue
       rs_t=$(readlink "$rs_fd" 2> /dev/null)
-      for rs_i in $WD_ITEMS; do
+      for rs_i in $rs_names; do
         case $rs_t in
-          "$rs_i"*) rs_all="$rs_all$rs_t$NL"; break ;;
+          "$rs_i"*)
+            if [ -n "$WD_ITEMS" ] || port_dev_ok "$rs_t"; then rs_all="$rs_all$rs_t$NL"; fi
+            break ;;
         esac
       done
     done
@@ -1892,6 +1950,125 @@ clock_node_ok() {
   return 1
 }
 
+# what the session wrote and the phone does not give: one line that says which top clock reads lower than the value
+# written, and what could be holding it. Read only: nothing here writes to a node. Run when the clocks were just written
+# (lift_clocks) and every 30 s by the watcher, which reads base/clocks (the session's own file) for the values written.
+#
+# clocks_low: CL_LOW = "policy0/scaling_max_freq 1363200 of 1785600, ..." and CL_SIG = the names alone; both empty when
+# every top clock reads what was written. A value that reads as written costs no process.
+clocks_low() {
+  CL_LOW=
+  CL_SIG=
+  [ -f "$CONTROL/base/clocks" ] || return 0
+  while read -r cl_node cl_old cl_new; do
+    case $cl_node in
+      *..*|*_min_freq|*_min_limit) continue ;;
+      /sys/*) ;;
+      *) continue ;;
+    esac
+    is_uint "$cl_new" || continue
+    rd1 "$TR$cl_node"
+    [ "$RD" != "$cl_new" ] || continue
+    is_uint "$RD" || continue
+    num_lt "$RD" "$cl_new" || continue
+    cl_p=${cl_node%/*}
+    cl_n=${cl_p##*/}/${cl_node##*/}
+    CL_LOW="$CL_LOW${CL_LOW:+, }$cl_n $RD of $cl_new"
+    CL_SIG="$CL_SIG $cl_n"
+  done < "$CONTROL/base/clocks"
+  return 0
+}
+
+# clocks_maxima: the policies' top clocks now, "policy0 1363200 policy4 ..." (builtins only)
+clocks_maxima() {
+  CL_MAX=
+  for cm_f in "$TR"/sys/devices/system/cpu/cpufreq/policy*/scaling_max_freq; do
+    rd1 "$cm_f" || continue
+    cm_p=${cm_f%/*}
+    CL_MAX="$CL_MAX${CL_MAX:+ }${cm_p##*/} $RD"
+  done
+  return 0
+}
+
+# clocks_holders: CL_WHO = the limits that could be behind it, as far as this phone has them: the maker's limit folder,
+# the performance module's cap, the kernel's CPU cooling devices (state of highest state), and whether the top clocks
+# change between two looks 0.3 s apart
+clocks_holders() {
+  CL_WHO=
+  ch_d=${CK_CPU:-/sys/devices/system/cpu/cpufreq_limit}
+  if [ -d "$TR$ch_d" ]; then
+    rd1 "$TR$ch_d/cpufreq_max_limit"; ch_a=$RD
+    rd1 "$TR$ch_d/cpufreq_min_limit"
+    CL_WHO="; ${ch_d##*/} max ${ch_a:-?} min ${RD:-?}"
+  fi
+  if rd1 "$TR/sys/module/msm_performance/parameters/cpu_max_freq"; then
+    RD=${RD% }
+    CL_WHO="$CL_WHO; msm_performance cpu_max_freq $(printf '%s' "${RD:-empty}" | cut -c 1-160)"
+  fi
+  ch_c=
+  for ch_d in "$TR"/sys/class/thermal/cooling_device*; do
+    rd1 "$ch_d/type" || continue
+    case $RD in *cpufreq*) ;; *) continue ;; esac
+    ch_t=$RD
+    rd1 "$ch_d/cur_state"; ch_a=$RD
+    rd1 "$ch_d/max_state"
+    ch_c="$ch_c $ch_t ${ch_a:-?}/${RD:-?}"
+  done
+  CL_WHO="$CL_WHO; cooling${ch_c:- devices with cpufreq: none}"
+  clocks_maxima
+  ch_a=$CL_MAX
+  nap 0.3
+  clocks_maxima
+  if [ "$ch_a" = "$CL_MAX" ]; then
+    CL_WHO="$CL_WHO; scaling_max_freq did not change within 0.3 s"
+  else
+    CL_WHO="$CL_WHO; scaling_max_freq changed within 0.3 s ($ch_a -> $CL_MAX): something is writing it"
+  fi
+  return 0
+}
+
+# clocks_report: the line at the start, right after the clocks were written
+clocks_report() {
+  clocks_low
+  [ -n "$CL_LOW" ] || return 0
+  clocks_holders
+  say "clocks held below what was written: $CL_LOW$CL_WHO"
+}
+
+# clocks_engine: CL_ENG = the engine's own heat limit, which lowers the same clocks while the case is hot: the last line
+# its log has about it (one is written when the limit changes). Only read when a line is about to be said.
+clocks_engine() {
+  CL_ENG=
+  if [ -f "$SESS/xnuhost.log" ] && [ ! -L "$SESS/xnuhost.log" ]; then
+    CL_ENG=$(timeout 5 grep -a -E '^\[[^]]*\] xnuhost [A-Z] thermal: host limits: (case|off)' "$SESS/xnuhost.log" 2>/dev/null \
+      | tail -n 1 | tr -d '\n' | tr -c ' -~' '?' | cut -c 1-300)
+    CL_ENG=${CL_ENG#*host limits: }
+  fi
+  CL_ENG="; the engine's own heat limit: ${CL_ENG:-none in its log}"
+  return 0
+}
+
+# clocks_watch: the watcher's look, every 30 s. A line when a top clock is held, when others are held than at the last
+# line, again after 10 minutes (20 looks) while it lasts, and when it ends: the log does not grow with the session.
+CW_SIG=
+CW_N=0
+clocks_watch() {
+  clocks_low
+  if [ -z "$CL_LOW" ]; then
+    if [ -n "$CW_SIG" ]; then say "watcher: the clocks read what was written again"; fi
+    CW_SIG=
+    CW_N=0
+    return 0
+  fi
+  CW_N=$((CW_N + 1))
+  if [ "$CL_SIG" = "$CW_SIG" ] && [ $CW_N -lt 20 ]; then return 0; fi
+  CW_SIG=$CL_SIG
+  CW_N=0
+  clocks_engine
+  clocks_holders
+  say "watcher: clocks held below what was written: $CL_LOW$CL_ENG$CL_WHO"
+}
+
 lift_clocks() {
   # a limit is never lifted without the mark that puts it back (R-6.14)
   if ! write_mark "$CONTROL/clocks.set"; then
@@ -1909,6 +2086,7 @@ lift_clocks() {
       say "clock $lc_node not written (left at $RD)"
     fi
   done < "$CONTROL/base/clocks"
+  clocks_report
   if [ -n "$CK_CPU" ] && [ -f "$TR$CK_CPU/limit_stat" ]; then
     say "${CK_CPU##*/} limit_stat: $(tr '\n' ' ' < "$TR$CK_CPU/limit_stat" | cut -c 1-300)"
   fi
@@ -1970,8 +2148,12 @@ step_three() {
   if [ -n "$WD_ITEMS" ]; then
     feed_watchdogs_once
     spawn_helper feeder /dev/null --feed
+  elif [ -s "$CONTROL/softdog_nodes" ]; then
+    say "no watchdog device is named in the port file; system_server held $(tr '\n' ' ' < "$CONTROL/softdog_nodes"): fed"
+    feed_watchdogs_once
+    spawn_helper feeder /dev/null --feed
   else
-    say "no watchdog device is named in the port file: none is fed and no feeder is started"
+    say "no watchdog device is named in the port file and system_server held none: none is fed and no feeder is started"
   fi
   say "zygote is $(getprop init.svc.zygote); system_server: $(pidof system_server 2> /dev/null || printf gone); surfaceflinger is kept"
   check_return "the guest was started"
@@ -1993,10 +2175,27 @@ display_named() {
   done
 }
 
+# panel_logical: "WxH" of the port's [panel] when both are 3 or 4 digits, else nothing. The display helper takes it as
+# --logical: the size it falls back to when surfaceflinger's modes cannot be read (A#908: a Sony on Android 14 has neither
+# DisplayControl nor SurfaceControl.getPhysicalDisplayIds, and the helper assumed 1440x3120)
+panel_logical() {
+  pl_w=$(port_get panel.width)
+  pl_h=$(port_get panel.height)
+  printf '%s\n' "$pl_w" | grep -Eq '^[1-9][0-9]{2,3}$' || return 0
+  printf '%s\n' "$pl_h" | grep -Eq '^[1-9][0-9]{2,3}$' || return 0
+  printf '%sx%s\n' "$pl_w" "$pl_h"
+}
+
 start_display_helper() {
   dh_h=$STAGE/runtime/bin/oneios-display
   if [ -f "$dh_h" ] && [ ! -L "$dh_h" ] && [ -x "$dh_h" ] && is_roots "$dh_h"; then
-    a_spawn display -o "$CONTROL/display.log" -- "$BB" setsid "$dh_h" --session "$STAGE/session" --takeover --wait 60
+    dh_l=$(panel_logical)
+    if [ -n "$dh_l" ]; then
+      a_spawn display -o "$CONTROL/display.log" -- "$BB" setsid "$dh_h" --session "$STAGE/session" --takeover --wait 60 \
+        --logical "$dh_l"
+    else
+      a_spawn display -o "$CONTROL/display.log" -- "$BB" setsid "$dh_h" --session "$STAGE/session" --takeover --wait 60
+    fi
     printf '%s\n' "$SPAWN_PID" > "$CONTROL/display.pid"
     if display_named "$SPAWN_PID"; then
       a_write "/proc/$SPAWN_PID/oom_score_adj" 0
@@ -2173,6 +2372,99 @@ recheck_set() {
   say "view re-check: runtime, image and Data store as the preflight found them (image hashes not recomputed)"
 }
 
+# ipa_prepare: the apps of .ipa files (the app's Ipa27). Nothing at all when the Data store's folder has no ipa/ of the
+# app's. Else the session folder gets ipa/kernel.kc, a link to the set's kernel as the view shows it, with the two side
+# files the engine reads beside a kernel: the set's add-on with the installer's three entries after its own (the part's
+# bytes pinned by IPA_ADDON_SHA, the set's add-on checked by the preflight's hashes), and the set's list with the
+# installer's line and the apps' lines (each one checked: 40 hex digits, app/BUNDLE/PATH, printable, no /../, at most 646
+# bytes; the phone's regex takes no repetition count above 255, R-1.6.23). While an
+# app waits (ipa/inbox.img, the app's), the inbox goes in as the last disk, after the set's disks in the engine's own
+# order (a disk= replaces its whole list). IPA_SET gets the --set words; any doubt leaves all of them out, and iOS starts
+# as it would without the apps. Every file the engine reads here is root's: the app's files are copied in first.
+IPA_ADDON_SHA=a9f817b697db0ff2b5f0f40d93713388c2abf0ad3233eec174b3f77905a2d1d3
+IPA_CDHASH=736b3208f5d397f83a30881024c281bd8f652482
+ipa_le32() {
+  printf "\\$(printf %03o $(($1 & 255)))\\$(printf %03o $((($1 >> 8) & 255)))\\$(printf %03o $((($1 >> 16) & 255)))\\$(printf %03o $((($1 >> 24) & 255)))"
+}
+ipa_u32() {
+  od -An -tu4 -j "$2" -N4 "$1" 2> /dev/null | tr -d ' \n'
+}
+ipa_prepare() {
+  IPA_SET=
+  ip_d=$DATA/ipa
+  { [ -d "$ip_d" ] && [ ! -L "$ip_d" ]; } || return 0
+  is_apps "$ip_d" || { say "ipa: data/ipa is not the app's; the .ipa apps are left out"; return 0; }
+  ip_o=$SESS/ipa
+  rm -rf "$ip_o" 2> /dev/null
+  mkdir -p "$ip_o" 2> /dev/null || { say "ipa: session/ipa cannot be made; the .ipa apps are left out"; return 0; }
+  ip_a=$IMG/kernel.kc.gpuaddon
+  ip_l=$IMG/kernel.kc.gpuaddon.cdhashes
+  for ip_f in "$IMG/kernel.kc" "$ip_a" "$ip_l"; do
+    { [ -f "$ip_f" ] && [ ! -L "$ip_f" ]; } || { say "ipa: the set has no ${ip_f##*/}; the .ipa apps are left out"; return 0; }
+  done
+  ip_p=$ip_d/installer.addon
+  { [ -f "$ip_p" ] && [ ! -L "$ip_p" ] && is_apps "$ip_p"; } || { say "ipa: data/ipa has no installer add-on; the .ipa apps are left out"; return 0; }
+  cp "$ip_p" "$ip_o/part" 2> /dev/null || { say "ipa: the installer add-on cannot be copied; the .ipa apps are left out"; return 0; }
+  ip_h=$(sha256sum "$ip_o/part" 2> /dev/null)
+  ip_h=${ip_h%% *}
+  [ "$ip_h" = "$IPA_ADDON_SHA" ] || { say "ipa: data/ipa/installer.addon is not this build's ($ip_h); the .ipa apps are left out"; return 0; }
+  # the two add-ons: magic, u32 count, u32 0, u64 total (the file's size)
+  ip_n=$(ipa_u32 "$ip_a" 8)
+  ip_t=$(ipa_u32 "$ip_a" 16)
+  ip_th=$(ipa_u32 "$ip_a" 20)
+  ip_s=$(stat -c %s "$ip_a" 2> /dev/null)
+  ip_pn=$(ipa_u32 "$ip_o/part" 8)
+  ip_ps=$(stat -c %s "$ip_o/part" 2> /dev/null)
+  case "$ip_n.$ip_t.$ip_th.$ip_s.$ip_pn.$ip_ps" in
+    *[!0-9.]*|.*|*..*|*.) say "ipa: the set's add-on cannot be read; the .ipa apps are left out"; return 0 ;;
+  esac
+  if [ "$(head -c 8 "$ip_a")" != NGPUADD2 ] || [ "$ip_th" != 0 ] || [ "$ip_t" != "$ip_s" ] || [ "$ip_n" -lt 1 ] || [ "$ip_n" -gt 4000 ] \
+    || [ "$ip_pn" != 3 ] || [ "$ip_s" -gt 67108864 ]; then
+    say "ipa: the set's add-on is not one the engine reads (count $ip_n, total $ip_t of $ip_s bytes); the .ipa apps are left out"
+    return 0
+  fi
+  ip_nn=$((ip_n + ip_pn))
+  ip_tt=$((ip_s + ip_ps - 24))
+  { printf NGPUADD2; ipa_le32 "$ip_nn"; ipa_le32 0; ipa_le32 "$ip_tt"; ipa_le32 0
+    tail -c +25 "$ip_a"; tail -c +25 "$ip_o/part"; } > "$ip_o/kernel.kc.gpuaddon" 2> /dev/null
+  rm -f "$ip_o/part"
+  [ "$(stat -c %s "$ip_o/kernel.kc.gpuaddon" 2> /dev/null)" = "$ip_tt" ] \
+    || { say "ipa: the add-on with the installer came out wrong; the .ipa apps are left out"; rm -rf "$ip_o"; return 0; }
+  # the list: the set's lines, the installer's, then the apps' (their own file is copied first, then checked line by line)
+  ip_c=$ip_d/rooted.cdhashes
+  true > "$ip_o/apps"
+  if [ -f "$ip_c" ] && [ ! -L "$ip_c" ] && is_apps "$ip_c"; then
+    head -n 20000 "$ip_c" 2> /dev/null > "$ip_o/apps"
+  fi
+  { grep -E '^[0-9a-f]{40} ' "$ip_l"
+    printf '%s oneios/sapd/asoft-ipa\n' "$IPA_CDHASH"
+    grep -E '^[0-9a-f]{40} app/[A-Za-z0-9.-]+/[ -~]+$' "$ip_o/apps" | grep -v -F '/../' | awk 'length($0) <= 646'
+  } > "$ip_o/kernel.kc.gpuaddon.cdhashes" 2> /dev/null
+  ip_k=$(grep -c ' app/' "$ip_o/kernel.kc.gpuaddon.cdhashes" 2> /dev/null)
+  rm -f "$ip_o/apps"
+  ln -s /data/image/kernel.kc "$ip_o/kernel.kc" 2> /dev/null || { say "ipa: the kernel link cannot be made; the .ipa apps are left out"; rm -rf "$ip_o"; return 0; }
+  # the inbox: after the set's disks as the engine lists them when it is given none
+  ip_w=
+  ip_i=$ip_d/inbox.img
+  if [ -f "$ip_i" ] && [ ! -L "$ip_i" ] && is_apps "$ip_i"; then
+    if [ -f "$IMG/xnuhost.conf" ] && grep -qE '^[[:space:]]*(disk|data-store)' "$IMG/xnuhost.conf"; then
+      say "ipa: the set lists its own disks; the inbox is left out"
+    else
+      for ip_x in os.img systemos.img app.img; do
+        if [ -f "$IMG/$ip_x" ]; then ip_w="$ip_w --set disk=/data/image/$ip_x"; fi
+      done
+      if [ -f "$IMG/data.seed" ]; then
+        ip_w="$ip_w --set data-store=/data/data/data.img,/data/image/data.seed --set disk=/data/image/data.seed"
+      else
+        ip_w="$ip_w --set data-store=/data/data/data.img"
+      fi
+      ip_w="$ip_w --set disk=/data/data/ipa/inbox.img"
+    fi
+  fi
+  IPA_SET=" --set kernel=/data/session/ipa/kernel.kc$ip_w"
+  say "ipa: the engine takes the kernel's add-on with the installer and ${ip_k:-0} app line(s)$( [ -n "$ip_w" ] && printf ', and the inbox as its last disk')"
+}
+
 # ram_floor: R-6.31 step 15. IN_FLOOR is the engine's ram-host-floor: RAM_HOST_FLOOR, or, in a development build only
 # (the staged app is com.asoft.ios.dev), the first line of the stage's ram-floor.dev when that is a regular file of
 # root's that says <digits>M from 1536M to 8192M (a way to try other floors without a new build). Anything else keeps
@@ -2251,6 +2543,8 @@ mode_inner() {
   done
   STEP=recheck
   recheck_set "$in_xnu"
+  STEP=ipa
+  ipa_prepare
   STEP=state
   [ -f "$CONTROL/state" ] || die "control/state is missing"
   exec 3< "$CONTROL/state"
@@ -2303,7 +2597,11 @@ mode_inner() {
   # available, swap was about 0.6 GB instead of 2.6, and nothing was killed (2026-12-08). An "8 GB" phone (MemTotal
   # about 7300-7700 MiB) would give the guest 2.25-2.5 GiB; under 5984 MiB (a "6 GB" phone) the guest would be less
   # than 1 GiB and the engine does not start.
-  in_set="--set ram-host-floor=$IN_FLOOR"
+  # gpu=3d: iOS draws on the phone's Adreno or does not start. The engine's own default, auto, goes on without the GPU when
+  # KGSL does not open ("gpu: 2D only" in its log): iOS then draws everything on the CPU, too slow to use and with nothing
+  # on the screen that says why. With 3d the engine ends with "gpu: no 3D: <why>", and the watcher returns to Android.
+  in_set="--set gpu=3d --set ram-host-floor=$IN_FLOOR"
+  say "gpu: the engine takes --set gpu=3d (iOS draws on the phone's GPU, or the session ends and says why)"
   say "memory: the engine takes --set ram-host-floor=$IN_FLOOR (Android keeps at least that much; iOS gets the rest, at most 90%)"
   # the start's word (R-6.31 step 15): the render size, then the frame rate, the frame counter and the modem, in
   # that order
@@ -2325,15 +2623,29 @@ mode_inner() {
   case $in_render in
     *,cell) in_set="$in_set --set baseband=auto"; say "mobile network: the engine takes --set baseband=auto (iOS gets the modem and the SIM)" ;;
   esac
+  # the phone's time zone, as iOS 16/26 get it: the boot argument asoft_tz, which the boot add-on's installer reads and sets
+  # iOS's zone from when it differs from the one it set last time (nothing when the name is missing or odd)
+  in_tz=$(getprop persist.sys.timezone 2> /dev/null)
+  case $in_tz in
+    ''|*[!A-Za-z0-9_+/-]*|/*|*/|*..*|-*|*//*) in_tz= ;;
+  esac
+  if [ -n "$in_tz" ] && [ ${#in_tz} -le 63 ]; then
+    in_set="$in_set --set boot-args-add=asoft_tz=$in_tz"
+    say "time zone: the engine adds the boot argument asoft_tz=$in_tz"
+  fi
+  # the .ipa apps (ipa_prepare), last
+  in_set="$in_set$IPA_SET"
   STEP=lastlook
   in_s=$(fd3_state)
   guest_wanted "$in_s" || die "the session gave up while the guest was being prepared (state '$in_s')"
   exec 3<&-
   say "starting /data/runtime/$in_xnu (pid $$)"
   STEP=exec
+  # ASOFT_RAM_LOCK: Android's framework is stopped, so the engine may keep iOS's RAM out of the host's swap (it checks
+  # the memory first and gives the lock up when the host runs short; an engine from before does not know the name)
   # shellcheck disable=SC2086
   a_exec ONEIOS_SESSION_ABI=1 ONEIOS_MODE=takeover ONEIOS_RUNTIME=/data/runtime ONEIOS_IMAGE=/data/image \
-    ONEIOS_DATA=/data/data ONEIOS_SESSION=/data/session ASOFT_PORT=/data/session/port.conf TMPDIR=/data/session/tmp \
+    ONEIOS_DATA=/data/data ONEIOS_SESSION=/data/session ASOFT_PORT=/data/session/port.conf ASOFT_RAM_LOCK=1 TMPDIR=/data/session/tmp \
     PATH=/system/bin:/system/xbin -- \
     "/data/runtime/$in_xnu" --session-abi 1 --mode takeover --runtime /data/runtime --image /data/image \
     --data /data/data --session /data/session $in_set
@@ -2381,6 +2693,7 @@ end_display_helper() {
 watcher_go() {
   say "watcher: $2; returning"
   { printf '%s\n' "$1" > "$CONTROL/watch.why"; } 2> /dev/null
+  { kernel_keep & } 2> /dev/null
   end_display_helper
   a_return watcher
   wg_rc=$?
@@ -2434,6 +2747,31 @@ watcher_engine_alive() {
   is_uint "$WE_PID" && [ -n "$RD" ] && [ "$(ns_of "$WE_PID")" = "$RD" ]
 }
 
+# kernel_keep: Linux's own last messages into logs/kernel-session.txt, on the disk before it counts
+kernel_keep() {
+  kk_f=$STAGE/logs/kernel-session.txt
+  rm -f "$kk_f.new"
+  { timeout 5 dmesg | tail -c 200000 > "$kk_f.new"; } 2> /dev/null
+  [ -s "$kk_f.new" ] || return 0
+  timeout 5 "$BB" fsync "$kk_f.new" 2> /dev/null
+  mv -f "$kk_f.new" "$kk_f" 2> /dev/null
+}
+
+# logs_keep <second>: nobody syncs the engine's log, and a phone that freezes and is restarted by hand loses the lines Linux
+# had not written yet: the ones that say why. In the background, one at a time: a disk that hangs must not hold the watcher.
+LK_PID=
+logs_keep() {
+  if [ -n "$LK_PID" ] && [ -d "$TR/proc/$LK_PID" ]; then return 0; fi
+  lk_k=0
+  if [ $(($1 % 60)) = 0 ] || { [ "$1" -lt 300 ] && [ $(($1 % 10)) = 0 ]; }; then lk_k=1; fi
+  if [ $lk_k = 0 ] && [ $(($1 % 3)) != 0 ]; then return 0; fi
+  {
+    timeout 5 "$BB" fsync "$SESS/xnuhost.log"
+    if [ $lk_k = 1 ]; then kernel_keep; fi
+  } > /dev/null 2>&1 &
+  LK_PID=$!
+}
+
 # watcher_phase_two <limit>: the guest runs; one pass per second
 watcher_phase_two() {
   w2_t=0
@@ -2460,6 +2798,8 @@ watcher_phase_two() {
     if [ $((w2_t % 10)) = 0 ]; then
       a_write /sys/power/wake_lock asoft_session || say "watcher: the write that holds the wakelock was refused"
     fi
+    if [ $((w2_t % 30)) = 15 ]; then clocks_watch; fi
+    logs_keep $w2_t
     nap 1
     w2_t=$((w2_t + 1))
   done
@@ -2492,8 +2832,12 @@ keys_both_down() {
 
 # keys_start: the same start for a reader and the poll: list the own pid, remember whether the process leads its own
 # group (field 1 and field 5 of its stat line), then get out of the way. The group is read now, in the main shell.
+# Two or more of them append to keys/pids at the same moment, so the pid and its line feed must reach the file in one
+# write: echo is the shell's own and writes the line at once. printf is toybox's on a phone and wrote the number and the
+# line feed apart; two readers' lines then ran together ("1986919870" and an empty line for 19869 and 19870) and the
+# session said "key reader  is gone" of readers that were alive (Galaxy S22, 2026-12-11, three starts in a row).
 keys_start() {
-  printf '%s\n' "$$" >> "$CONTROL/keys/pids"
+  echo "$$" >> "$CONTROL/keys/pids"
   OWN_GROUP=0
   if rd1 "$TR/proc/self/stat"; then
     ks_pid=${RD%% *}

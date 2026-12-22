@@ -52,6 +52,8 @@ final class HostedCrash {
     /** The phone's and the app's facts, as the QEMU guests' records have them (CrashReport: appVersion, engine, phone ...). */
     static final class Phone {
         String app = "", engine = "", phone = "", phantom = "", memory = "", thermal = "";
+        /** HostedExitLine's line about the app's process that ended during an iOS 27 run (AppExit.hostedExitLine); "" when none */
+        String appExit = "";
     }
 
     /** A record is written for a run that ended without a stop asked for. */
@@ -86,6 +88,30 @@ final class HostedCrash {
             }
         }
         return true;
+    }
+
+    /** The engine's own words about a run's start and end: where it began, its life line, where the kernel was placed, the stop, the exit. */
+    private static final String[] MARKERS = {"xnuhost: session ABI", "life line:", "xnuhost I placed: ", "xnuhost I stopping: ",
+            "xnuhost I exit "};
+
+    /** Whether @line is one of the engine's words about the run's start or end (MARKERS). */
+    static boolean marker(String line) {
+        for (String m : MARKERS) {
+            if (line.contains(m)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The lines kept from before the tail of a record's xnuhost log: the engine's markers, and the notable ones above. */
+    static boolean keyLine(String line) {
+        return marker(line) || notable(line);
+    }
+
+    /** What a packed block keeps of the lines it cuts from the old end of the log (CrashText.packKept): markers and E lines only. */
+    static boolean packKey(String line) {
+        return marker(line) || (line.contains("xnuhost E ") && notable(line));
     }
 
     /** The " (×N)" CrashText.evidence puts after a line it kept N times. */
@@ -183,6 +209,9 @@ final class HostedCrash {
         h.put("first_picture", e.firstFrameS >= 0 ? CrashReport.duration(e.firstFrameS * 1000L) + " after xnuhost started"
                 : "none (iOS drew no picture)");
         h.put("lowest_memavailable", e.lowestAvailKb >= 0 ? e.lowestAvailKb / 1024 + " MB" : "no sample");
+        if (p.appExit != null && !p.appExit.isEmpty()) {
+            h.put("last_app_exit", p.appExit);
+        }
         return h;
     }
 }

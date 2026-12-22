@@ -143,6 +143,7 @@ _status_expect() {
 @@RESULT store none
 @@RESULT outcome none
 @@RESULT cause none
+@@RESULT run none
 @@OK status
 EOF
 }
@@ -285,7 +286,7 @@ test_T20c() {
   printf 'inplace 5 first\n' > "$STAGE/return.outcome"
   run_root status
   assert_out_line "@@RESULT cause keys 5 booted"
-  assert_eq "@@RESULT outcome inplace 5 first|@@RESULT cause keys 5 booted|@@OK status" "$(tail -n 3 "$OUTF" | tr '\n' '|' | sed 's/|$//')"
+  assert_eq "@@RESULT outcome inplace 5 first|@@RESULT cause keys 5 booted|@@RESULT run none|@@OK status" "$(tail -n 4 "$OUTF" | tr '\n' '|' | sed 's/|$//')"
   # an empty file, a missing file, a link
   true > "$STAGE/return.cause"
   run_root status
@@ -299,6 +300,37 @@ test_T20c() {
   assert_out_line "@@RESULT cause none"
 }
 reg T-20c cause_row
+
+_run_row() { # file content -> the run row of status
+  printf '%s\n' "$1" > "$STAGE/return.run"
+  run_root status
+  grep '^@@RESULT run ' "$OUTF"
+}
+
+# the line of return.run (three epoch seconds, written by the return), only in that form
+test_T20d() {
+  good_phone
+  run_root status
+  assert_out_line "@@RESULT run none"
+  assert_eq "@@RESULT run 1700000000 1700000090 1700001000" "$(_run_row '1700000000 1700000090 1700001000')"
+  assert_eq "@@RESULT run 1700000000 0 1700001000" "$(_run_row '1700000000 0 1700001000')"
+  assert_eq "@@RESULT run none" "$(_run_row '1 2')"
+  assert_eq "@@RESULT run none" "$(_run_row '1 2 3 4')"
+  assert_eq "@@RESULT run none" "$(_run_row '1 2 x')"
+  assert_eq "@@RESULT run none" "$(_run_row '1  2 3')"
+  assert_eq "@@RESULT run none" "$(_run_row ' 1 2 3')"
+  assert_eq "@@RESULT run none" "$(_run_row '1 2 3 ')"
+  assert_eq "@@RESULT run none" "$(_run_row 'garbage')"
+  true > "$STAGE/return.run"
+  run_root status
+  assert_out_line "@@RESULT run none"
+  rm -f "$STAGE/return.run"
+  printf '1 2 3\n' > "$T/elsewhere"
+  ln -s "$T/elsewhere" "$STAGE/return.run"
+  run_root status
+  assert_out_line "@@RESULT run none"
+}
+reg T-20d run_row
 
 # make control files: <boot id> <state>
 _ctl() {

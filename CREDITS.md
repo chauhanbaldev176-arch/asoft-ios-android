@@ -62,6 +62,9 @@ Read while building this. They showed the way more than once.
   [xaxaapple's s25ver](https://github.com/xaxaapple/s25ver) for the Galaxy S25. The rooted mode's
   ports for these two phones (0.1.8) are made from those facts, among them the S26 Ultra's two CPU
   zones that are trip values, not sensors.
+- The people who sent their phone's facts as a port request, the first from phones of other makers:
+  zaidanfaiz (POCO F7 Ultra), ArturGG (POCO F8 Ultra), mls0x1 (Xiaomi 14 Ultra), MattTheTekie
+  (OnePlus 12R), roxonpl (OnePlus Nord 6) and Malo1301 (Fairphone 6).
 
 ## People
 
@@ -75,6 +78,17 @@ fix's commit names. Names are GitHub logins. Everyone who sent a "works" report 
   later, guards for zero-size screens and for a setup screen that is closing, scrolling Logs buttons
   (#391, #392, #393, #395, in 0.1.8). Pause after this step, typing the pairing code in the app, the
   saves screen and the app category are ideas from #371 and #372, written anew for 0.1.8.
+- [southstar21dev](https://github.com/southstar21dev): the rooted mode's port for the Galaxy S23 Ultra,
+  written and run on their own phone, with what was seen in it (#694).
+- [poohpiggy](https://github.com/poohpiggy): the credits screen, the hosted bar and the logs screen take
+  their text from strings.xml, the first steps towards translations (#715, #741), and the settings
+  rows the same way (#843, in 0.1.9.2), then the port request page (#984).
+- [babyharpsea](https://github.com/babyharpsea): iOS 27's memory choice in the card's menu (#907) and the
+  rooted port for the Nothing Phone (3a) Pro (#906), in 0.1.9.2; the memory sheet's swap line (#967) and the app
+  log's GPU line (#966), in 0.1.9.3.
+- [itsAllexB](https://github.com/itsAllexB): iOS 27's Display page (the screen in use, a custom size,
+  the UI size), so iOS 27 fills a phone of another shape and a foldable's inner screen, and a denser
+  Home swipe, written and run on their Galaxy Z Fold 7 (#782).
 - [YMGPwcca](https://github.com/YMGPwcca): two display fixes made in OneiOS that iOS 27's engine carries
   as they are since 0.1.8 (the test square's damage in one flush a frame, no takeover in the
   non-disruptive display test; OneiOS b01f14ac, 7f66b7a6).
@@ -82,7 +96,12 @@ fix's commit names. Names are GitHub logins. Everyone who sent a "works" report 
   their forks, written anew for 0.1.8: the download syncs its progress every four chunks, and no wait
   for an mDNS announcement while Wireless debugging is off.
 - [Hubitski](https://github.com/Hubitski): setup logs at any time, the memory sheet, keep the screen
-  on, the thermal text (#184, in 0.1.7).
+  on, the thermal text (#184, in 0.1.7); iOS 27's screen in R,G,B,X on Android 16, found and run on their
+  Galaxy S22 Ultra, where surfaceflinger aborted on its B,G,R,A buffers and Android's framework restarted
+  (#988, in 0.1.9.3); the Adreno 730's GPU found again by keeping its chip id's last byte, which left the
+  Galaxy S22's iOS 27 with no Metal device and drawing on the CPU (asoft-hosted #1, in 0.1.9.3).
+- [gangg111](https://github.com/gangg111): the first .ipa of a phone no longer fails with "installer.addon.part:
+  ENOENT", the folder is made before the installer's part is kept, run on their Galaxy Z Fold7 (#1043, in 0.1.9.3).
 - fasilfaezi: ran iOS 26 on a Mali GPU with our engine and sent what it took, and the cache
   maintenance for the GPU check on such GPUs (#82, in 0.1.6).
 - [ItzPriyatanuDas](https://github.com/ItzPriyatanuDas): found that AMD's Vulkan driver needs one
@@ -146,6 +165,16 @@ Ran a test build on their own phone and sent the result back:
 | An Android emulator on a PC is told plainly instead of a helper's exit 127 | 0.1.8 | khrab4650-cell (#574) |
 | The update check stays quiet when GitHub rate-limits a shared address | 0.1.8 | vaiayan585-lab (#563) |
 | iOS 27 without root no longer panics a few minutes after Start (Linux's limit on a process's mappings, which the app cannot raise) | 0.1.9 | Jekite1 (#652), Ivan-Malinovski (#653), AthenaDH (#654), zaidanfaiz (#657, whose log named the limit), MattTheTekie (#658), lastsoldi (#659), Edoardo001 (#662), paullovinicius (#663), flloyd401-jpg (#664), mls0x1 (#666), tahirwrth (#669), tototomi9000-art (#670), banks047 (#671), milankkk (#672), babyharpsea (#673), Daexxxx (#675), MutzelKater (#676), qabih (#680), blackeyeson (#681) |
+| iOS 27 left running by an earlier run of the app ("data is in use by another xnuhost") is found and ended before a Start, and iOS 27 ends with the app | 0.1.9.1 | be3uchii (#698), Giolaboman (#702), milkywayfarer (#731), kaustik-t (#732), iamfercatapang (#754) |
+| A lost Vulkan device is told as the GPU faulting or hanging, not as something this version cannot do | 0.1.9.2 | Alikhider0 (#892) |
+| The rooted display helper gets the port's panel size when the phone's display modes cannot be read | 0.1.9.2 | XiaoGanCN (#908) |
+| The rooted return checks for the home app that was in use at the switch | 0.1.9.2 | TheBrokenG0d (#802) |
+| A missing FCS key says what each of Apple's key addresses answered | 0.1.9.2 | Majed487 (#796) |
+| An app closed by Android during iOS 27 says whether the phone, Android's framework or only the app restarted | 0.1.9.2 | be3uchii (#820), iamfercatapang (#846), TerminalTorture (#859), sumairrahmed (#886), nagasramazan-gif (#913), Giolaboman (#920) |
+| Android's framework no longer restarts when iOS 27 starts on Android 16 (surfaceflinger could not compose the screen's B,G,R,A buffers) | 0.1.9.3 | be3uchii (#820), null00null (#979), Computershik73 (#992) |
+| iOS 27 finds the GPU of an Adreno 730 (Galaxy S22 and others with an SM8450): it had no Metal device and drew on the CPU | 0.1.9.3 | Hubitski (asoft-hosted #1) |
+| The works report says whether iOS 27 ran rooted or without root | 0.1.9.3 | TheMispeled (#997) |
+| The first .ipa of a phone no longer fails with "installer.addon.part: open failed: ENOENT" | 0.1.9.3 | Noel1703 (#987), kaustik-t (#1024) |
 | Windows: a stop when the GPU is lost | 0.3.1 | senna1992 (asoft-ios #12) |
 | Windows: WSL without a distro counts as installed | 0.3.1 | stormerxd (asoft-ios #6), cchunk357 (asoft-ios #11) |
 | Windows: the disk check repeats until it is clean | 0.3.1 | Superedsyt (asoft-ios #13) |

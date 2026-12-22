@@ -1,0 +1,13 @@
+[package]
+name = "asoft-ioslog"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+# Built by tools/build-ioslog.sh as a member of OneiOS's oneios-tool workspace (it takes oneios-ioslog from there).
+[dependencies]
+oneios-ioslog = { workspace = true }
+
+[[bin]]
+name = "asoft-ioslog"
+path = "src/main.rs"

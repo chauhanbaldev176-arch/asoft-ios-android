@@ -77,7 +77,9 @@ final class RootedLauncher {
         /** Root hashes the app's image set (R-14.6): minutes. */
         IMAGE_LIST("image-list", Input.NOTHING),
         /** Root gives the Data store's files back to the app (R-14.8). */
-        STORE_FIX("store-fix", Input.NOTHING);
+        STORE_FIX("store-fix", Input.NOTHING),
+        /** Root deletes the stage folder when no session is left, and nothing else. */
+        REMOVE("remove", Input.NOTHING);
 
         final String word;
         final Input input;
@@ -178,7 +180,7 @@ final class RootedLauncher {
             return false;
         }
         if (id.equals("session") || id.equals("start") || id.equals("return") || id.equals("display")
-                || id.equals("feeder")) {
+                || id.equals("feeder") || id.equals("kernel")) {
             return true;
         }
         String prefix = "xnuhost-";
@@ -385,7 +387,7 @@ final class RootedLauncher {
                 return inRange(value, RETURN_MIN, RETURN_MAX)
                         ? null : "a whole number from " + RETURN_MIN + " to " + RETURN_MAX;
             case "id":
-                return validLogId(value) ? null : "session, start, return, display, feeder or xnuhost-<digits>";
+                return validLogId(value) ? null : "session, start, return, display, feeder, kernel or xnuhost-<digits>";
             case "end":
                 return isDigits(value, 1, 18) ? null : "1 to 18 digits";
             default:

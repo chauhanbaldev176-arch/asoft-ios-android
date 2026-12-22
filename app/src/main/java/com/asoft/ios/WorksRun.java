@@ -38,6 +38,9 @@ final class WorksRun {
     long lowestAvailMb = -1;
     /** iOS 27 only: Android's child process limit when the run started (HostedPhantom.State's name; "" = not kept) */
     String limit = "";
+    /** iOS 27 only: how it ran, {@link #ROOTLESS} (inside the app, HostedService) or {@link #ROOTED} (Android's UI stopped); "" = not kept */
+    String mode = "";
+    static final String ROOTLESS = "rootless", ROOTED = "rooted";
 
     /**
      * iOS 27's run as HostedService keeps it (WorksReport.keepHosted): null while it does not count yet (no first picture, or
@@ -48,6 +51,12 @@ final class WorksRun {
      */
     static WorksRun hosted(String app, int firstFrameS, int aliveS, int ramMiB, String screen, int thermalMax,
             long lowestAvailMb, String limit) {
+        return hosted(app, firstFrameS, aliveS, ramMiB, screen, thermalMax, lowestAvailMb, limit, ROOTLESS);
+    }
+
+    /** As above, with the mode the run was in (ROOTLESS or ROOTED): HostedService, the one writer, runs inside the app, so it says ROOTLESS. */
+    static WorksRun hosted(String app, int firstFrameS, int aliveS, int ramMiB, String screen, int thermalMax,
+            long lowestAvailMb, String limit, String mode) {
         if (firstFrameS < 0 || aliveS < GOOD_ALIVE_S) {
             return null;
         }
@@ -62,7 +71,38 @@ final class WorksRun {
         r.thermalMax = thermalMax;
         r.lowestAvailMb = lowestAvailMb;
         r.limit = limit == null ? "" : limit;
+        r.mode = mode == null ? "" : mode;
         return r;
+    }
+
+    /** A rooted session longer than this (30 days) is a wrong clock, not a run. */
+    private static final long ROOTED_MAX_S = 30L * 24 * 3600;
+
+    /**
+     * iOS 27's run in rooted mode, from the numbers the return recorded (RootedReturn.Run): null when they cannot be
+     * read as a run (no start, a first picture before the start or after the end, an end before the start, a clock gone
+     * wrong) or when it does not count (hosted: no first picture, or shorter than GOOD_ALIVE_S). The session records
+     * neither the RAM nor the thermal state nor MemAvailable, so those stay unknown, and the child process limit does
+     * not apply (Android's UI is stopped): it stays "".
+     */
+    static WorksRun rooted(String app, RootedReturn.Run run) {
+        if (run == null || run.start <= 0 || run.end < run.start || run.end - run.start > ROOTED_MAX_S
+                || run.ready != 0 && (run.ready < run.start || run.ready > run.end)) {
+            return null;
+        }
+        // ready 0 = iOS drew nothing
+        int firstFrameS = run.ready == 0 ? -1 : (int) (run.ready - run.start);
+        return hosted(app, firstFrameS, (int) (run.end - run.start), 0, "", -1, -1, "", ROOTED);
+    }
+
+    /**
+     * Whether a rooted session that ended at @endS (epoch seconds) takes the place of the kept run @old, which was written at
+     * @oldWrittenS: as with iOS 27's rootless run (WorksReport.keepHosted) the newest run that counts is the kept one, so it does
+     * unless @old is a good run of @app written after the session ended (a rootless run since, or this very session kept
+     * before: the app reads a session's numbers more than once).
+     */
+    static boolean rootedReplaces(WorksRun old, long oldWrittenS, String app, long endS) {
+        return old == null || !old.good(app) || oldWrittenS < endS;
     }
 
     /** The run counts: on this app version, a first frame, alive long enough, no crash record. */
@@ -91,6 +131,7 @@ final class WorksRun {
         b.append(",\"thermalMax\":").append(thermalMax);
         b.append(",\"lowestAvailMb\":").append(lowestAvailMb);
         b.append(",\"limit\":").append(MiniJson.quote(limit));
+        b.append(",\"mode\":").append(MiniJson.quote(mode));
         return b.append('}').toString();
     }
 
@@ -121,6 +162,7 @@ final class WorksRun {
         r.thermalMax = (int) MiniJson.num(m, "thermalMax", -1);
         r.lowestAvailMb = (long) MiniJson.num(m, "lowestAvailMb", -1);
         r.limit = MiniJson.str(m, "limit");
+        r.mode = MiniJson.str(m, "mode");
         return r.guest.isEmpty() ? null : r;
     }
 }

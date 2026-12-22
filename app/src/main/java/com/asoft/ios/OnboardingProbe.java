@@ -226,7 +226,7 @@ final class OnboardingProbe {
         // the rooted mode is started from this panel, so it is in every build that has the panel
         f.rootedInBuild = true;
         f.rootSeen = RootDetect.look(app).any();
-        f.rootedPort = RootedDevice.fits(RootedDevice.here());
+        f.rootedPort = RootedDevice.fitsRealPort(RootedDevice.here());
         HostedGate.Verdict v = HostedDevice.check(app);
         f.hostedRan = true;
         f.hostedOk = v.ok();

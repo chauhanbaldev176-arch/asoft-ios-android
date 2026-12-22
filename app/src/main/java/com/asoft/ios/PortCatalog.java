@@ -116,6 +116,10 @@ final class PortCatalog {
             if (!f.getKey().startsWith("device/")) {
                 continue;
             }
+            if (f.getKey().startsWith(MadePort.FOLDER_PREFIX)) {
+                bad.add(f.getKey() + ": the folder " + MadePort.MAKER + " is the one of the ports the app makes up itself; a file may not be there");
+                continue;
+            }
             PortFile.Result r = PortFile.parse(f.getKey(), f.getValue(), schema, layers);
             for (String p : r.problems) {
                 bad.add(f.getKey() + ": " + p);
@@ -131,6 +135,15 @@ final class PortCatalog {
             ports.add(r.port);
         }
         return new PortCatalog(ports, bad);
+    }
+
+    /** The layer files of the build, by id (what a port the app makes up may use: soc/qcom/_family). Empty when the schema does not read. */
+    static Map<String, PortLayer> buildLayers() {
+        try {
+            return readLayers(PortSchema.parse(PortData.SCHEMA), buildFiles(), "", new ArrayList<String>());
+        } catch (IllegalArgumentException e) {
+            return new TreeMap<>();
+        }
     }
 
     /** The layer files among @files that read under @schema, by id; what is wrong with the others goes to @bad, each line after @from. */
@@ -185,6 +198,10 @@ final class PortCatalog {
                 bad.add(from + path + ": the file is not in a place the format knows");
                 continue;
             }
+            if (path.startsWith(MadePort.FOLDER_PREFIX)) {
+                bad.add(from + path + ": the folder " + MadePort.MAKER + " is the one of the ports the app makes up itself; a file may not be there");
+                continue;
+            }
             if (formatIsNewer(f.getValue())) {
                 bad.add(from + path + ": a format this build does not read; the app needs an update");
                 refusals.add(refusal(f.getValue(), UPDATE_THE_APP));
@@ -237,12 +254,12 @@ final class PortCatalog {
         return null;
     }
 
-    /** True when the text's [port] format is a whole number above the one this build reads. */
+    /** True when the text's [port] format is a whole number above the highest one this build reads (PortSchema.FORMAT). */
     private static boolean formatIsNewer(String text) {
         try {
             Map<String, Object> port = PortToml.parse(text).table("port");
             Object format = port == null ? null : port.get("format");
-            return format instanceof Long && (Long) format > 1;
+            return format instanceof Long && (Long) format > PortSchema.FORMAT;
         } catch (IllegalArgumentException e) {
             return false;
         }

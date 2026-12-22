@@ -904,6 +904,7 @@ SESS=$STAGE/session
 LOG=$STAGE/return.log
 OUTCOME=$STAGE/return.outcome
 CAUSE=$STAGE/return.cause
+RUN=$STAGE/return.run
 CGL=/sys/fs/cgroup/asoft_session
 CG=$TR$CGL
 
@@ -1002,6 +1003,33 @@ record_cause() {
   rc_d=$(printf '%s' "$rc_d" | tr -c ' -~' ' ' | cut -c 1-120)
   rc_d=${rc_d%"${rc_d##*[! ]}"}
   put1 "$CAUSE" "$rc_c $(now) $rc_b${rc_d:+ $rc_d}"
+  record_run "$rc_b"
+  return 0
+}
+
+# mtime_of <file>: the file's modification time in epoch seconds, only for a regular file that is no link (session/ is the
+# guest's); empty when it cannot be said
+mtime_of() {
+  mo_t=
+  if [ -f "$1" ] && [ ! -L "$1" ]; then
+    mo_t=$(stat -c '%Y' "$1" 2>/dev/null)
+  fi
+  case $mo_t in ''|*[!0-9]*) mo_t= ;; esac
+  printf '%s' "$mo_t"
+}
+
+# record_run: the numbers of a "works" report for the session, as the one line of return.run:
+# "<start> <ready> <end>", epoch seconds. start: when the engine's pid was written (session/xnuhost.pid, the engine's
+# start); ready: when the engine made session/ready (iOS's first own picture), 0 when it did not; end: now (when the
+# return began, so how long the guest ran). Written right after return.cause and so once for a session; a time that
+# cannot be read is left out and the line is not written (the app then keeps nothing). Never a reason to stop.
+record_run() {
+  rr_s=$(mtime_of "$SESS/xnuhost.pid")
+  rr_r=0
+  if [ "$1" = booted ]; then rr_r=$(mtime_of "$SESS/ready"); fi
+  if [ -n "$rr_s" ] && [ -n "$rr_r" ]; then
+    put1 "$RUN" "$rr_s $rr_r $(now)"
+  fi
   return 0
 }
 
@@ -1014,8 +1042,13 @@ tell_app() {
   ta_o=$RD
   rd1 "$CAUSE"
   ta_c=$RD
+  ta_r=
+  if [ -f "$RUN" ] && [ ! -L "$RUN" ]; then
+    rd1 "$RUN"
+    ta_r=$RD
+  fi
   a_run_bg timeout 20 am broadcast --user 0 -n "$PKG/com.asoft.ios.RootedReturnReceiver" -a com.asoft.ios.ROOTED_RETURN \
-    --es outcome "$ta_o" --es cause "$ta_c"
+    --es outcome "$ta_o" --es cause "$ta_c" --es run "$ta_r"
   return 0
 }
 
@@ -1268,6 +1301,8 @@ RP_COMPOSER=
 RP_RESTART=
 RP_ZEXTRA=
 RP_LAUNCHER=
+RP_LSRC=
+RP_ZSRC=
 
 # port_service_ok <name>: the shape of an init service name: a letter, then A-Z a-z 0-9 . _ -, 4 to 80 characters
 port_service_ok() {
@@ -1328,9 +1363,127 @@ pick_names() {
   return 0
 }
 
+# base_pkg_ok <name>: the package the session recorded as the home app (R-6.14a): letters, digits, _ and dots, 2 to
+# 7 parts each starting with a letter, not `android`
+base_pkg_ok() {
+  case $1 in ''|.*|*.|*..*|android) return 1 ;; esac
+  case $1 in *[!A-Za-z0-9_.]*) return 1 ;; esac
+  bp_r=$1
+  bp_c=0
+  while [ -n "$bp_r" ]; do
+    bp_s=${bp_r%%.*}
+    case $bp_r in
+      *.*) bp_r=${bp_r#*.} ;;
+      *) bp_r= ;;
+    esac
+    case $bp_s in
+      [A-Za-z]*) ;;
+      *) return 1 ;;
+    esac
+    bp_c=$((bp_c + 1))
+  done
+  [ $bp_c -ge 2 ] && [ $bp_c -le 7 ]
+}
+
+# base_running: the names of the services whose init.svc.<name> in base/props was running, one per line
+base_running() {
+  awk '
+    index($0, "[init.svc.") == 1 && $0 ~ /\]: \[running\]$/ {
+      n = $0
+      sub(/^\[init\.svc\./, "", n)
+      sub(/\]: \[.*$/, "", n)
+      print n
+    }' "$CTL/base/props" 2>/dev/null
+}
+
+# return_detect: R-15.8a. What the port file does not name, from the baseline: RP_LAUNCHER (the home app the session
+# recorded in base/launcher) and RP_ZEXTRA (one init service whose name starts with zygote, other than zygote and
+# zygote_secondary, that was running at the switch). For the launcher the recorded home app wins when it is a plain
+# package name, and the port's back.launcher is the fallback; for the zygote the port's value wins, except a
+# back.zygote_extra that was not running at the switch: that one counts as not named. Needs only the baseline, so it runs with a port file and
+# without. Never a reason to stop.
+return_detect() {
+  RP_LSRC=
+  RP_ZSRC=
+  # the home app recorded at the switch comes first (a phone with another home app than the maker's, a third-party one,
+  # would otherwise be checked for a package that never runs); the port's back.launcher is the fallback
+  rd_lport=$RP_LAUNCHER
+  rd_lbad=
+  RP_LAUNCHER=
+  if rd1 "$CTL/base/launcher" && [ -n "$RD" ]; then
+    if base_pkg_ok "$RD"; then
+      RP_LAUNCHER=$RD
+      RP_LSRC="the home app recorded at the switch (base/launcher)"
+      say "launcher check: $RP_LAUNCHER (from $RP_LSRC)"
+      if [ -n "$rd_lport" ] && [ "$rd_lport" != "$RD" ]; then
+        say "launcher check: the port's back.launcher '$rd_lport' is not used, the recorded home app is another one"
+      fi
+    else
+      rd_lbad=1
+      if [ -n "$rd_lport" ]; then
+        say "launcher check: the home app recorded at the switch is not a plain package name; it is left out, the port's back.launcher is used"
+      else
+        say "launcher check: the home app recorded at the switch is not a plain package name; it is left out, no launcher check"
+      fi
+    fi
+  fi
+  if [ -z "$RP_LAUNCHER" ] && [ -n "$rd_lport" ]; then
+    RP_LAUNCHER=$rd_lport
+    RP_LSRC="the port's back.launcher"
+    say "launcher check: $RP_LAUNCHER (from $RP_LSRC)"
+  elif [ -z "$RP_LAUNCHER" ] && [ -z "$rd_lbad" ]; then
+    say "launcher check: the port names no launcher and none was recorded at the switch; no launcher check"
+  fi
+  rd_named=
+  if [ -n "$RP_ZEXTRA" ] && [ "$(baseline_prop "init.svc.$RP_ZEXTRA")" != running ]; then
+    # the port names a service this phone did not run at the switch (another Android version or ROM than the port's):
+    # R-7.28 would skip it, and the phone's own second zygote would never be looked for
+    say "second zygote: the port's back.zygote_extra '$RP_ZEXTRA' was not running at the switch; the baseline is searched instead"
+    rd_named=$RP_ZEXTRA
+    RP_ZEXTRA=
+  fi
+  if [ -n "$RP_ZEXTRA" ]; then
+    RP_ZSRC="the port's back.zygote_extra"
+    say "second zygote: $RP_ZEXTRA (from $RP_ZSRC)"
+  else
+    rd_n=0
+    while read -r rd_s; do
+      [ -n "$rd_s" ] || continue
+      case $rd_s in
+        zygote|zygote_secondary) continue ;;
+        zygote*) ;;
+        *) continue ;;
+      esac
+      if ! port_service_ok "$rd_s"; then
+        say "second zygote: the service '$rd_s' has the wrong shape for a name; it is left out"
+        continue
+      fi
+      rd_n=$((rd_n + 1))
+      if [ $rd_n -eq 1 ]; then
+        RP_ZEXTRA=$rd_s
+        RP_ZSRC="a zygote service that ran at the switch (base/props)"
+      else
+        say "second zygote: '$rd_s' ran at the switch too; only the first one is used"
+      fi
+    done <<RD_EOF
+$(base_running)
+RD_EOF
+    if [ -n "$RP_ZEXTRA" ]; then
+      say "second zygote: $RP_ZEXTRA (from $RP_ZSRC)"
+    elif [ -n "$rd_named" ]; then
+      say "second zygote: the port's '$rd_named' did not run at the switch and no other one did; no second zygote"
+    else
+      say "second zygote: the port names none and none ran at the switch; no second zygote"
+    fi
+  fi
+  return 0
+}
+
 # return_port: R-15.6. Reads control/port.conf (the session's copy), else bin/port.conf, and sets CK_CPU CK_CAP CK_GPU
 # (the clock nodes to put back) and RP_COMPOSER RP_RESTART RP_ZEXTRA RP_LAUNCHER. It does not stop the return for any
-# reason: a file that is missing or that the reader refuses leaves all of them empty, and one line says so.
+# reason: a file that is missing or that the reader refuses leaves all of them empty, and one line says so. Then
+# return_detect fills RP_ZEXTRA from the baseline where the port gave none, and takes RP_LAUNCHER from the baseline first, the port's
+# value only as the fallback (with or without a file).
 return_port() {
   rp_ok=
   for rp_f in "$CTL/port.conf" "$STAGE/bin/port.conf"; do
@@ -1343,7 +1496,8 @@ return_port() {
     fi
   done
   if [ -z "$rp_ok" ]; then
-    say "no usable port.conf: the return uses its generic searches (the composer by the shape of its name, no extra service, no second zygote, no launcher check, only the cpufreq policy clocks put back)"
+    say "no usable port.conf: the return uses its generic searches (the composer by the shape of its name, no port service names, the launcher and a second zygote only as the switch recorded them, only the cpufreq policy clocks put back)"
+    return_detect
     return 0
   fi
   pick_node clocks.cpu_limit_dir /sys/devices/system/cpu 1
@@ -1361,6 +1515,7 @@ return_port() {
   pick_names back.launcher package 1
   RP_LAUNCHER=$PICKED
   say "port.conf $(port_get port.id) read from ${rp_ok#$STAGE/}: composer names '${RP_COMPOSER:--}', restart '${RP_RESTART:--}', second zygote '${RP_ZEXTRA:--}', launcher '${RP_LAUNCHER:--}', clock nodes '${CK_CPU:--}' '${CK_CAP:--}' '${CK_GPU:--}'"
+  return_detect
   return 0
 }
 
@@ -1744,6 +1899,20 @@ give_back_store() {
   if [ -z "$APP_L" ] || [ ! -d "$DATA" ] || [ -L "$DATA" ]; then
     say "the Data store folder cannot be found (bin/app.path or the folder is missing); the store stays owed to the app"
     return 0
+  fi
+  # the .ipa installer's lines of this session (the app's Ipa27 takes them): made here, root's, then moved into the app's
+  # data/ipa under a name of this return, so that nothing of the app's is read or written through
+  if [ -d "$DATA/ipa" ] && [ ! -L "$DATA/ipa" ] && [ -f "$SESS/xnuhost.log" ]; then
+    gb_e=$CTL/ipa.events
+    grep -a -F 'asoft-ipa: @ ' "$SESS/xnuhost.log" 2> /dev/null | tail -n 4000 > "$gb_e" 2> /dev/null
+    if [ -s "$gb_e" ]; then
+      if a_run mv -f "$gb_e" "$DATA_L/ipa/rooted.events.$(now)"; then
+        say "the .ipa installer's lines of this session went to data/ipa"
+      else
+        say "the .ipa installer's lines could not be moved to data/ipa (not fatal)"
+      fi
+    fi
+    rm -f "$gb_e"
   fi
   gb_ok=1
   a_run chown -R -h "$gb_u:$gb_g" "$DATA_L" || { gb_ok=0; say "chown of the Data store failed (not fatal)"; }
@@ -2181,6 +2350,127 @@ step4() {
     failsafe "F-20: zygote did not start (state '$(getprop init.svc.zygote)')"
   fi
   say "zygote started"
+  sweep_services
+}
+
+# ---- the sweep: services that ran at the switch and are stopped now (R-7.28a) ---------------------------------------
+
+# the most services the sweep starts
+SW_MAX=12
+SW_DEFS=
+
+# sweep_defs: SW_DEFS = one line "<service> oneshot|plain" for every `service` of the phone's init files (the same
+# folders zygote_triggers reads); a service with a `oneshot` option in any of its definitions is oneshot. Empty when
+# no file could be read.
+sweep_defs() {
+  SW_DEFS=
+  sd_files=
+  for sd_d in $ZT_DIRS; do
+    for sd_f in "$TR$sd_d"/*.rc; do
+      if [ -f "$sd_f" ]; then sd_files="$sd_files $sd_f"; fi
+    done
+  done
+  [ -n "$sd_files" ] || return 0
+  # shellcheck disable=SC2086
+  SW_DEFS=$(awk '
+    { sub(/\r$/, ""); gsub(/[ \t]+/, " "); sub(/^ /, ""); sub(/ $/, "") }
+    $0 == "" || /^#/ { next }
+    $1 == "on" || $1 == "import" { cur = ""; next }
+    $1 == "service" { cur = $2; if (cur != "") seen[cur] = 1; next }
+    cur != "" && $1 == "oneshot" { one[cur] = 1 }
+    END { for (n in seen) print n, (n in one ? "oneshot" : "plain") }' $sd_files 2>/dev/null)
+}
+
+# sweep_left_alone <name>: succeeds, with SW_WHY, when the return handles the service itself or must not touch it
+sweep_left_alone() {
+  SW_WHY=
+  case $1 in
+    zygote*) SW_WHY="the return starts the zygotes itself" ;;
+    *hwcomposer*|*display.composer*|*graphics.composer*) SW_WHY="a display composer: the return restarts it itself" ;;
+  esac
+  [ -n "$SW_WHY" ] && return 0
+  case " zygote zygote_secondary keystore2 installd bootanim $ZT_OWN $RP_RESTART $RP_ZEXTRA $RP_COMPOSER $COMPOSER " in
+    *" $1 "*) SW_WHY="the return restarts it itself or leaves it alone"; return 0 ;;
+  esac
+  case " $ZT_DONE " in
+    *:"$1 "*) SW_WHY="a restart trigger of zygote already did its action"; return 0 ;;
+  esac
+  return 1
+}
+
+# sweep_services: R-7.28a. Every init service that `base/props` had `running` and that is `stopped` now is started
+# again (setprop ctl.start), unless the return handles it, it is a `oneshot` service of the phone's init files, its
+# definition cannot be found, or its name has the wrong shape; at most SW_MAX are started, the rest are only said. A
+# line names each. Never a reason to stop or to restart the phone.
+sweep_services() {
+  sw_list=
+  while read -r sw_n; do
+    [ -n "$sw_n" ] || continue
+    port_service_ok "$sw_n" || continue
+    [ "$(getprop "init.svc.$sw_n")" = stopped ] || continue
+    sw_list="$sw_list $sw_n"
+  done <<SW_EOF
+$(base_running)
+SW_EOF
+  if [ -z "$sw_list" ]; then
+    say "service sweep: every service that ran at the switch runs again"
+    return 0
+  fi
+  sweep_defs
+  sw_n=0
+  sw_skip=0
+  sw_started=
+  for sw_s in $sw_list; do
+    if sweep_left_alone "$sw_s"; then
+      say "service sweep: $sw_s was running before, is stopped, not started: $SW_WHY"
+      sw_skip=$((sw_skip + 1))
+      continue
+    fi
+    case "
+$SW_DEFS
+" in
+      *"
+$sw_s oneshot
+"*)
+        say "service sweep: $sw_s was running before, is stopped, not started: it is a oneshot service (it ended by itself)"
+        sw_skip=$((sw_skip + 1))
+        continue
+        ;;
+      *"
+$sw_s plain
+"*) ;;
+      *)
+        say "service sweep: $sw_s was running before, is stopped, not started: definition not found"
+        sw_skip=$((sw_skip + 1))
+        continue
+        ;;
+    esac
+    if [ $sw_n -ge $SW_MAX ]; then
+      say "service sweep: $sw_s was running before, is stopped, not started: the sweep starts at most $SW_MAX services"
+      sw_skip=$((sw_skip + 1))
+      continue
+    fi
+    if a_setprop ctl.start "$sw_s"; then
+      say "service sweep: $sw_s was running before, is stopped: started"
+    else
+      say "service sweep: $sw_s was running before, is stopped: the start failed; the return goes on"
+    fi
+    sw_n=$((sw_n + 1))
+    sw_started="$sw_started $sw_s"
+  done
+  if [ -n "$sw_started" ]; then
+    nap 1
+    for sw_s in $sw_started; do
+      sw_st=$(getprop "init.svc.$sw_s")
+      if [ "$sw_st" = running ]; then
+        say "service sweep: $sw_s is running"
+      else
+        say "service sweep: $sw_s did not come up (state '${sw_st:-none}'); the return goes on"
+      fi
+    done
+  fi
+  say "service sweep: $sw_n started, $sw_skip left as they are"
+  return 0
 }
 
 # ---- step 5: Proof 3 ------------------------------------------------------------------------------

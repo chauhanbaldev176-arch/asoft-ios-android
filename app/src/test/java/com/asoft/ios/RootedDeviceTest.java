@@ -11,21 +11,30 @@ import org.junit.Test;
 
 public class RootedDeviceTest {
     private static final String NOT_SUPPORTED_PREFIX =
-            "Not supported on this phone yet: it is made for the Galaxy S24 Ultra, the Galaxy S25, the Galaxy S25 Ultra and the Galaxy S26 Ultra, and this is ";
+            "Not supported on this phone yet: it is made for the Galaxy S23 Ultra, the Galaxy S24 Ultra, the Galaxy S25, the Galaxy S25 Ultra, the Galaxy S26 Ultra, the Phone (2) and the Phone (3a) Pro, and this is ";
 
     private static RootedDevice.Phone phone(String m, String d, String s) {
         return new RootedDevice.Phone(m, d, s);
     }
 
     @Test
-    public void thePortsAreTheTwoPhonesOfTheTableAndTheTwoFromOneiOSsRecords() {
+    public void thePortsAreTheTwoPhonesOfTheTableTheTwoFromOneiOSsRecordsTheS23UltraAndTheTwoNothingPhones() {
         PortCatalog ports = PortCatalog.builtin();
         assertEquals(ports.problems.toString(), 0, ports.problems.size());
-        assertEquals(4, ports.ports.size());
-        PortFile s24 = ports.ports.get(0);
-        PortFile s26 = ports.ports.get(1);
-        PortFile s25base = ports.ports.get(2);
-        PortFile s25 = ports.ports.get(3);
+        assertEquals(7, ports.ports.size());
+        PortFile a3pro = ports.ports.get(0);
+        PortFile phone2 = ports.ports.get(1);
+        PortFile s23 = ports.ports.get(2);
+        PortFile s24 = ports.ports.get(3);
+        PortFile s26 = ports.ports.get(4);
+        PortFile s25base = ports.ports.get(5);
+        PortFile s25 = ports.ports.get(6);
+        assertEquals(Arrays.asList("Phone (3a) Pro", "A059", "Asteroids", "SM7635", "experimental"),
+                Arrays.asList(a3pro.name, a3pro.modelPrefixes.get(0), a3pro.device, a3pro.soc, a3pro.tier));
+        assertEquals(Arrays.asList("Phone (2)", "A065", "AIN065", "Pong", "SM8475", "experimental"),
+                Arrays.asList(phone2.name, phone2.modelPrefixes.get(0), phone2.modelPrefixes.get(1), phone2.device, phone2.soc, phone2.tier));
+        assertEquals(Arrays.asList("Galaxy S23 Ultra", "SM-S918", "dm3q", "SM8550", "experimental"),
+                Arrays.asList(s23.name, s23.modelPrefixes.get(0), s23.device, s23.soc, s23.tier));
         assertEquals(Arrays.asList("Galaxy S24 Ultra", "SM-S928", "e3q", "SM8650"),
                 Arrays.asList(s24.name, s24.modelPrefixes.get(0), s24.device, s24.soc));
         assertEquals(Arrays.asList("Galaxy S25 Ultra", "SM-S938", "pa3q", "SM8750"),
@@ -34,7 +43,7 @@ public class RootedDeviceTest {
                 Arrays.asList(s26.name, s26.modelPrefixes.get(0), s26.device, s26.soc, s26.tier));
         assertEquals(Arrays.asList("Galaxy S25", "SM-S931", "pa1q", "SM8750", "experimental"),
                 Arrays.asList(s25base.name, s25base.modelPrefixes.get(0), s25base.device, s25base.soc, s25base.tier));
-        assertEquals(Arrays.asList("SM-S928 e3q SM8650", "SM-S948 m3q SM8850", "SM-S931 pa1q SM8750", "SM-S938 pa3q SM8750"),
+        assertEquals(Arrays.asList("A059 Asteroids SM7635", "A065 Pong SM8475", "AIN065 Pong SM8475", "SM-S918 dm3q SM8550", "SM-S928 e3q SM8650", "SM-S948 m3q SM8850", "SM-S931 pa1q SM8750", "SM-S938 pa3q SM8750"),
                 ports.devicesBlock());
     }
 
@@ -56,6 +65,11 @@ public class RootedDeviceTest {
 
     @Test
     public void everyRowFits() {
+        assertTrue(RootedDevice.fits(phone("A059P", "Asteroids", "SM7635")));
+        assertTrue(RootedDevice.fits(phone("A059", "Asteroids", "SM7635")));
+        assertFalse(RootedDevice.fits(phone("A059P", "asteroids", "SM7635")));
+        assertTrue(RootedDevice.fits(phone("SM-S918B", "dm3q", "SM8550")));
+        assertFalse(RootedDevice.fits(phone("SM-S918B", "dm3q", "SM8650")));
         assertTrue(RootedDevice.fits(phone("SM-S928", "e3q", "SM8650")));
         assertTrue(RootedDevice.fits(phone("SM-S931B", "pa1q", "SM8750")));
         assertTrue(RootedDevice.fits(phone("SM-S948B", "m3q", "SM8850")));
@@ -85,8 +99,8 @@ public class RootedDeviceTest {
 
     @Test
     public void anotherPhone() {
-        assertEquals(NOT_SUPPORTED_PREFIX + "SM-S918B (dm3q, SM8550).",
-                RootedDevice.whyNot(phone("SM-S918B", "dm3q", "SM8550")));
+        assertEquals(NOT_SUPPORTED_PREFIX + "SM-S911B (dm1q, SM8550).",
+                RootedDevice.whyNot(phone("SM-S911B", "dm1q", "SM8550")));
         assertFalse(RootedDevice.fits(phone("Pixel 8", "shiba", "Tensor G3")));
         // The prefix must be at the start, and the case matters.
         assertFalse(RootedDevice.fits(phone("xSM-S928", "e3q", "SM8650")));

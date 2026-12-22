@@ -2,6 +2,7 @@ package com.asoft.ios;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
@@ -75,6 +76,12 @@ final class HostedPanel extends LinearLayout {
     /** What the last check found about the Data store: what it takes on the phone (-1: not read yet), whether a file is there, and the phone's free room. */
     private long dataBytes = -1, freeBytes = -1;
     private boolean dataThere;
+    /** What the last check found: iOS 27's set is on the phone (it starts, or its setup steps are all done), so it can be removed. */
+    private boolean setThere;
+    /** The set is being removed (off the UI thread). */
+    private boolean removingSet;
+    /** What the last check found: an xnuhost from an earlier run is still alive and this app follows no run (HostedService.leftoverAlive). */
+    private boolean leftover;
     /** The Data store is being erased (off the UI thread): the button and the menu leave it alone. */
     private boolean erasing;
     private static final HostedData.Sizer SIZER = PhoneSetup::allocated;
@@ -254,10 +261,17 @@ final class HostedPanel extends LinearLayout {
             // the phone's checks (the engine's self-check runs once and is kept) and the limit's switch: not on the UI thread
             HostedGate.Verdict gate = HostedDevice.check(activity);
             HostedPhantom.State ls = HostedPhantomAccess.state(activity, false);
+            // what the last rooted session's .ipa installer said (Ipa27): taken into the list once, and told once
+            String ipaSaid = HostedService.running() ? "" : Ipa27.absorbRooted(Ipa27.dir(root), s -> AppLog.note(activity, s));
+            if (!ipaSaid.isEmpty()) {
+                activity.runOnUiThread(() -> Toast.makeText(activity, ipaSaid, Toast.LENGTH_LONG).show());
+            }
             // the store's blocks are a stat of one file, the free room one statfs
             long data = HostedData.bytes(dataDir, SIZER);
             boolean there = HostedData.exists(dataDir);
             long free = activity.getFilesDir().getUsableSpace();
+            // an xnuhost an earlier run left (a look at /proc, only while this app follows none)
+            boolean left = HostedService.IDLE.equals(state) && HostedService.leftoverAlive(activity);
             // the device's picture (what iOS 27 last showed in the app), decoded again only when its file changed
             File thumb = HostedThumb.file(root);
             long thumbTime = thumb.lastModified();
@@ -270,7 +284,9 @@ final class HostedPanel extends LinearLayout {
                 limit = ls;
                 dataBytes = data;
                 dataThere = there;
+                setThere = image.ok || filesIn;
                 freeBytes = free;
+                leftover = left;
                 update = us;
                 seedFinding = sf;
                 crash = rec;
@@ -313,9 +329,10 @@ final class HostedPanel extends LinearLayout {
             problem = "";
             setStatus(stopping || starting ? Ui.ORANGE : Ui.GREEN, stopping ? "Stopping…" : starting ? "Starting…" : "Running");
             String low = HostedData.panelLow(freeBytes);
-            say(stopping ? "Saving iOS's data." : starting ? "The first picture comes after about a minute."
+            boolean clearing = starting && HostedService.clearing();
+            say(clearing ? HostedLeftover.CLEARING : stopping ? "Saving iOS's data." : starting ? "The first picture comes after about a minute."
                             : low != null ? low : dataBytes > 0 ? HostedData.size(dataBytes) + " of data" : "",
-                    stopping ? "xnuhost ends its tasks and syncs the Data store."
+                    clearing ? HostedLeftover.CLEARING : stopping ? "xnuhost ends its tasks and syncs the Data store."
                             : starting ? "The first picture comes after about a minute, the home screen after about three." + dataText(false, "\n", "")
                             : dataText(true, "", ""));
             primary.setText("Open");
@@ -409,6 +426,12 @@ final class HostedPanel extends LinearLayout {
             stop.setVisibility(GONE);
             // (the iPhone is there when its set is, whatever the state says about starting it)
             device.show(image.ok ? shot : null, image.ok, false);
+            if (leftover) {
+                // an xnuhost from before is alive and nothing here follows it: not a plain "Start". Stop ends it; Start ends it first
+                setStatus(Ui.ORANGE, HostedLeftover.STATUS);
+                say(HostedLeftover.PANEL_LINE, HostedLeftover.PANEL_DETAILS + (all.isEmpty() ? "" : "\n\n" + all));
+                stop.setVisibility(VISIBLE);
+            }
         }
     }
 
@@ -687,8 +710,19 @@ final class HostedPanel extends LinearLayout {
      */
     private void startWithRoot(StartChoice.Origin from) {
         RootedDevice.Phone phone = RootedDevice.here();
+        MadeUpFlow.restore(activity);
         String noPort = RootedDevice.whyNot(phone);
         if (noPort != null) {
+            if (RootedDevice.mayMakeUp(phone) && MadeUp.refusedFloors(phone) == null) {
+                // no port, and nothing known against the phone: the experimental way with a port made up from the phone itself
+                MadeUpFlow.offer(activity, () -> startWithRoot(from),
+                        from == StartChoice.Origin.SWITCH ? null : () -> {
+                            keep(StartChoice.afterFallback(from));
+                            startWithoutRoot();
+                        },
+                        text -> fallBackDialog(StartChoice.NO_PORT_TITLE, StartChoice.noPortText(text, from), from, false, true));
+                return;
+            }
             fallBackDialog(StartChoice.NO_PORT_TITLE, StartChoice.noPortText(noPort, from), from, false, true);
             return;
         }
@@ -732,15 +766,24 @@ final class HostedPanel extends LinearLayout {
     private void portDialog(String title, String text, PortFlags flags, StartChoice.Origin from, boolean tryAnyway) {
         AlertDialog.Builder b = new AlertDialog.Builder(activity).setTitle(title).setMessage(text);
         String why = flags.blocked() ? flags.needsUpdate : StartChoice.warnText(flags);
+        // a made-up port has no file to update: what is asked for is a port for the phone
+        final String ask = flags.port.auto ? StartChoice.REQUEST_PORT : StartChoice.REQUEST_UPDATE;
+        final Runnable request = () -> {
+            if (flags.port.auto) {
+                PortRequestFlow.forNewPort(activity);
+            } else {
+                PortRequestFlow.forUpdate(activity, flags.port, why);
+            }
+        };
         if (tryAnyway) {
             b.setPositiveButton(StartChoice.TRY_ANYWAY, (d, w) -> askRoot(from));
-            b.setNegativeButton(StartChoice.REQUEST_UPDATE, (d, w) -> PortRequestFlow.forUpdate(activity, flags.port, why));
+            b.setNegativeButton(ask, (d, w) -> request.run());
             b.setNeutralButton(StartChoice.CANCEL, null);
         } else if (from == StartChoice.Origin.SWITCH) {
-            b.setPositiveButton(StartChoice.REQUEST_UPDATE, (d, w) -> PortRequestFlow.forUpdate(activity, flags.port, why));
+            b.setPositiveButton(ask, (d, w) -> request.run());
             b.setNegativeButton(StartChoice.CANCEL, null);
         } else {
-            b.setPositiveButton(StartChoice.REQUEST_UPDATE, (d, w) -> PortRequestFlow.forUpdate(activity, flags.port, why));
+            b.setPositiveButton(ask, (d, w) -> request.run());
             b.setNegativeButton(StartChoice.START_WITHOUT_ROOT, (d, w) -> {
                 keep(StartChoice.afterFallback(from));
                 startWithoutRoot();
@@ -895,27 +938,51 @@ final class HostedPanel extends LinearLayout {
         if (kept == StartChoice.Mode.ROOTED || new RootedPrefs(activity).grantedBefore()) {
             m.getMenu().add(0, 5, 0, "Rooted mode: start settings, set up and logs…");
         }
-        m.getMenu().add(0, 2, 0, "Screen: " + (HostedPrefs.renderFast(activity) ? "Fast (cooler)" : "Full (sharp)"));
+        // iOS 27's display has a page of its own (HostedDisplayActivity)
+        m.getMenu().add(0, 2, 0, HostedDisplay.menuItem(HostedPrefs.displaySize(activity),
+                HostedDisplay.plan(HostedPrefs.displaySize(activity), HostedPrefs.displayZoom(activity), HostedPrefs.renderFast(activity),
+                        HostedDisplay.panel(activity)).zoom,
+                HostedPrefs.renderFast(activity)));
         if (activity.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
             m.getMenu().add(0, 3, 0, SmallWindow.menuItem(HostedPrefs.smallWindow(activity)));
         }
         m.getMenu().add(0, 6, 0, HostedData.sizeMenu(HostedPrefs.dataGib(activity)));
+        // the guest RAM of the mode without root, also before the first Start's question (StartChoice.offersRam)
+        if (StartChoice.offersRam(kept)) {
+            m.getMenu().add(0, 12, 0, HostedPrefs.ramMenu(HostedPrefs.ramMiB(activity)));
+        }
+        // apps from .ipa files: picked here, installed by iOS 27 at its next start (Ipa27)
+        if (setThere && !setupRuns()) {
+            m.getMenu().add(0, 13, 0, Ipa27Activity.MENU_ITEM);
+        }
         // the works report, whenever a good run of this app version is kept: the quiet line has stricter rules
         if (WorksOffer.menuEntry(WorksReport.run(activity, WorksReport.guestKey(HostedService.OS)), WorksReport.version(activity))) {
             m.getMenu().add(0, 10, 0, WorksOffer.MENU_ITEM);
+        }
+        // iOS 27's own log, read from the iPhone's data (IosLogShare): for a GitHub issue
+        if (dataThere && !setupRuns() && IosLogShare.reader(activity).isFile()) {
+            m.getMenu().add(0, 14, 0, IosLogShare.TITLE + "…");
         }
         // (nothing to erase, or a setup making the files: no erase)
         if (dataThere && !setupRuns()) {
             m.getMenu().add(0, 1, 0, "Erase the iPhone…");
         }
+        // last: what the setup screen's Remove does (the set's files, not the iPhone's data)
+        if (setThere && !setupRuns() && !removingSet) {
+            m.getMenu().add(0, 11, 0, "Remove from this phone…");
+        }
         m.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
-                case 2: chooseRender(); break;
+                case 2: activity.startActivity(new Intent(activity, HostedDisplayActivity.class)); break;
                 case 3: chooseSmallWindow(); break;
                 case 4: switchMode(kept); break;
                 case 5: activity.startActivity(new Intent(activity, RootedActivity.class)); break;
                 case 6: chooseDataSize(); break;
                 case 10: WorksReport.show(activity, HostedService.OS, this::showWorks); break;
+                case 11: askRemoveSet(); break;
+                case 12: chooseRam(); break;
+                case 13: activity.startActivity(new Intent(activity, Ipa27Activity.class)); break;
+                case 14: IosLogShare.ask(activity); break;
                 default: askErase();
             }
             return true;
@@ -931,20 +998,6 @@ final class HostedPanel extends LinearLayout {
             return;
         }
         startWithRoot(StartChoice.Origin.SWITCH);
-    }
-
-    /** iOS 27's screen quality (HostedPrefs.renderFast): fast or full, for the next start. */
-    private void chooseRender() {
-        boolean fast = HostedPrefs.renderFast(activity);
-        new AlertDialog.Builder(activity)
-                .setTitle("iOS 27 screen quality: " + HostedPrefs.renderLabel(fast))
-                .setMessage("Fast draws iOS at two thirds of the phone's resolution and scales it up: less work for the GPU and "
-                        + "the CPU, so the phone stays cooler and Android, which keeps running beside iOS 27, has more room. "
-                        + "Full draws every pixel. It takes effect the next time iOS 27 starts"
-                        + (HostedService.running() ? " (it runs now)." : "."))
-                .setPositiveButton(fast ? "Use full" : "Use fast", (d, w) -> HostedPrefs.setRenderFast(activity, !fast))
-                .setNegativeButton("Cancel", null)
-                .show();
     }
 
     /** iOS 27's small window (SmallWindow): on or off; the open screen reads it within a third of a second. */
@@ -979,6 +1032,69 @@ final class HostedPanel extends LinearLayout {
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    /**
+     * iOS 27's guest RAM (HostedPrefs.RAM_CHOICES_MIB), as MainActivity.chooseRam offers it for iOS 16 and 26. The start reads it
+     * (HostedService, the memory sheet's estimate), so a run that is on keeps its own until the next start.
+     */
+    private void chooseRam() {
+        final int[] ch = HostedPrefs.RAM_CHOICES_MIB;
+        int now = HostedPrefs.ramMiB(activity), def = HostedPrefs.ramDefault(activity);
+        String[] labels = new String[ch.length];
+        int pick = 0;
+        for (int i = 0; i < ch.length; i++) {
+            labels[i] = HostedPrefs.ramLabel(ch[i], def);
+            if (ch[i] == now) {
+                pick = i;
+            }
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle(String.format(Locale.ROOT, "iOS 27's memory (this phone: %.1f GB; less leaves Android more)",
+                        GpuCheck.ram(activity) / 1e9))
+                .setSingleChoiceItems(labels, pick, (d, which) -> {
+                    HostedPrefs.setRamMiB(activity, ch[which]);
+                    d.dismiss();
+                    Toast.makeText(activity, "iOS 27 gets " + ch[which] / 1024 + " GB"
+                            + (HostedService.running() ? " from its next start." : "."), Toast.LENGTH_LONG).show();
+                    check();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /**
+     * "Remove iOS 27's files?", as the setup screen asks it (SetupHostedScreen): the same refusals, the same dialog and the same
+     * removal. When a rooted copy is recorded the dialog adds a line that it stays.
+     */
+    private void askRemoveSet() {
+        if (removingSet) {
+            return;
+        }
+        String no = SetupHostedScreen.removeRefusal();
+        if (no != null) {
+            Toast.makeText(activity, no, Toast.LENGTH_LONG).show();
+            return;
+        }
+        final Context c = activity.getApplicationContext();
+        // what the set takes is a walk over its folders: off the UI thread
+        new Thread(() -> {
+            long bytes = Installer.freedBytes(SetupHostedScreen.removable(c));
+            activity.runOnUiThread(() -> {
+                if (activity.isFinishing() || activity.isDestroyed()) {
+                    return;
+                }
+                SetupHostedScreen.askRemove(activity, bytes, RootedRemove.panelExtra(new RootedPrefs(c).stageKnown()), this::removeSet);
+            });
+        }, "hosted-panel-size").start();
+    }
+
+    private void removeSet() {
+        removingSet = true;
+        SetupHostedScreen.removeFiles(activity.getApplicationContext(), () -> activity.runOnUiThread(() -> {
+            removingSet = false;
+            check();
+        }));
     }
 
     /** Deletes the Data store (HostedData.erase): iOS 27 starts as new, its image set stays. Not while it runs. */
@@ -1016,6 +1132,7 @@ final class HostedPanel extends LinearLayout {
                     AppLog.note(activity, "hosted: Data store erased, " + HostedData.size(freed) + " freed");
                     // the device's picture was of that iPhone
                     HostedThumb.file(HostedRun.root(activity)).delete();
+                    Ipa27.erased(Ipa27.dir(HostedRun.root(activity)));
                     result = "iOS 27's iPhone is erased: " + HostedData.size(freed) + " free again";
                 } catch (IOException e) {
                     AppLog.note(activity, "hosted: Data store erase failed: " + e.getMessage());

@@ -115,7 +115,7 @@ final class TarIo {
         try (InputStream s = new java.io.BufferedInputStream(new FileInputStream(in), 1 << 20)) {
             long at = 0;
             String longName = null;          // GNU tar's ././@LongLink record: the next entry's name
-            while (at + 512 <= len) {
+            while (len - at >= 512) {
                 readFully(s, h);
                 at += 512;
                 boolean zero = true;
@@ -133,9 +133,14 @@ final class TarIo {
                     name = longName;
                     longName = null;
                 }
-                long size = Long.parseLong(field(h, 124, 12).trim().isEmpty() ? "0" : field(h, 124, 12).trim(), 8);
+                // These are helper archives, not files picked in the setup-bundle importer.
+                long size = TarHeader.checkedSize(h, false, at - 512);
+                long padding = (512 - size % 512) % 512;
+                if (size > len - at || padding > len - at - size) {
+                    throw new IOException("the tar ends early (entry at byte " + (at - 512) + ")");
+                }
                 char type = (char) h[156];
-                long padded = (size + 511) & ~511L;
+                long padded = size + padding;
                 if (name.contains("..") || name.startsWith("/")) {
                     throw new IOException("unsafe name in the tar: " + name);
                 }

@@ -460,4 +460,21 @@ public class RootedStatusTest {
         s = parse(l("stage present", "store owed", "store given"), l());
         assertEquals("given", s.store);
     }
+
+    @Test
+    public void runRows() {
+        RootedStatus a = parse(l("outcome inplace 9 boot-id", "cause keys 8 booted", "run 100 160 900"), l());
+        assertEquals(100, a.lastRun.start);
+        assertEquals(160, a.lastRun.ready);
+        assertEquals(900, a.lastRun.end);
+        assertNull(parse(l(), l()).lastRun);
+        assertNull(parse(l("run none"), l()).lastRun);
+        for (String bad : new String[] {"run", "run 1 2", "run 1 2 3 4", "run 1 2 x", "run  1 2 3", "run 1  2 3"}) {
+            assertNull(bad, parse(l(bad), l()).lastRun);
+        }
+        // a later row replaces an earlier one, and "none" takes it back
+        assertEquals(7, parse(l("run 1 2 3", "run 7 8 9"), l()).lastRun.start);
+        assertNull(parse(l("run 1 2 3", "run none"), l()).lastRun);
+        assertEquals(1, parse(l("run 1 2 3", "run garbage"), l()).lastRun.start);
+    }
 }

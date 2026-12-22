@@ -665,6 +665,16 @@ final class CrashText {
         return markerExists ? new ImportRefusal(false, BOTH_MODES) : new ImportRefusal(true, TRY_OTHER_MODE);
     }
 
+    /** A "reims-vgpu: fatal" line that says the Vulkan device was lost (one line, as hostMemoryRefused). */
+    static boolean deviceLost(String text) {
+        for (String l : text.split("\n")) {
+            if (l.contains(FATAL) && (l.contains("device was lost") || l.contains("DEVICE_LOST") || l.contains("DeviceLost"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** A "reims-vgpu: fatal" line that names HostMemory (one line, not a fatal line and a warning elsewhere). */
     static boolean hostMemoryRefused(String text) {
         for (String l : text.split("\n")) {
@@ -693,6 +703,12 @@ final class CrashText {
             return "the phone's GPU driver refused to take the memory iOS draws with (a host-memory import), a wall"
                     + " some GPUs and older kernels hit. Its disk and saves are kept."
                     + (extra == null || extra.isEmpty() ? "" : " " + extra);
+        }
+        if (deviceLost(tail)) {
+            // the driver lost the GPU (a fault or a hang: tu_knl_kgsl's "GPU faulted or hung", VK_ERROR_DEVICE_LOST) and reims
+            // ended QEMU at its next call: not something this version cannot do (A#892)
+            return "the phone's GPU faulted or hung while iOS was drawing (Vulkan: device lost). Start it again: its disk"
+                    + " and saves are kept." + (extra == null || extra.isEmpty() ? "" : " " + extra);
         }
         if (tail.contains("reims-vgpu: fatal")) {
             // metal2vulkan met something it does not translate yet (2026-11-07: a compute kernel's texture
@@ -867,13 +883,34 @@ final class CrashText {
     private static final Pattern DISK_STATS_CLEAN = Pattern.compile(
             "^disk [^:]+: reads \\d+ \\(failed 0\\), writes \\d+ \\(failed 0\\), flushes \\d+ \\(failed 0\\)$");
 
+    /** Normal control-flow transitions logged by SetupService and the helper jobs. */
+    private static final Pattern EXPECTED_SETUP_TRANSITION = Pattern.compile(
+            "^(?:setup: \\S+ stopped for (?:" + Pattern.quote(SetupStop.PAUSE) + "|"
+                    + Pattern.quote(SetupStop.NO_WIFI) + "|" + Pattern.quote(SetupStop.NO_NETWORK) + ") \\(no error\\), going on"
+                    + "|helper [^:]+: held \\(paused\\)"
+                    + "|(?:helper [^:]+:|setup26: decrypt|setup-hosted:) goes on after \\d+ s held)$");
+
     /**
-     * Lines that look like these words but are not a problem of the user's: the update check, the GPU check (it has its
-     * own log), the disk statistics of a run in which no operation failed.
+     * Lines that look like these words but are not a problem of the user's: update/GPU checks, healthy disk statistics,
+     * and setup jobs that paused on purpose or have already resumed.
      */
     private static boolean routine(String l) {
         return l.startsWith("update check") || l.startsWith("gpu check:") || l.contains("slow server") || isQemuCommand(l)
-                || DISK_STATS_CLEAN.matcher(l).matches();
+                || DISK_STATS_CLEAN.matcher(l).matches() || EXPECTED_SETUP_TRANSITION.matcher(l).matches();
+    }
+
+    /** Setup and import log these stops even when they intentionally save no report record. */
+    private static boolean isOwnAnswerStop(String line) {
+        String prefix = line.startsWith("setup stopped: ") ? "setup stopped: " : "import stopped: ";
+        if (!line.startsWith(prefix)) {
+            return false;
+        }
+        String message = line.substring(prefix.length());
+        String exception = "java.io.IOException: ";
+        if (message.startsWith(exception)) {
+            message = message.substring(exception.length());
+        }
+        return OwnAnswer.is(message);
     }
 
     /**
@@ -905,7 +942,7 @@ final class CrashText {
     static String telling(List<String> log) {
         for (int i = log.size() - 1; i >= 0; i--) {
             String l = STAMP.matcher(log.get(i)).replaceFirst("").trim();
-            if (l.isEmpty() || routine(l)) {
+            if (l.isEmpty() || routine(l) || isOwnAnswerStop(l)) {
                 continue;
             }
             String low = ZERO_COUNT.matcher(l.toLowerCase(java.util.Locale.ROOT)).replaceAll(" ");
@@ -1011,14 +1048,26 @@ final class CrashText {
     private static final Pattern EMAIL = Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z][A-Za-z0-9-]*(?:\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}");
     private static final Pattern MAC = Pattern.compile("(?<![0-9A-Fa-f:])[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}(?![0-9A-Fa-f:])");
     private static final Pattern IPV4 = Pattern.compile("(?<![\\w.])(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})(?!\\.?\\d)");
+    /**
+     * The app's own version name ("0.1.9.1" has four numbers like an address), set by CrashReport.appVersion and
+     * prefixes; scrub keeps exactly this token and still replaces every other address.
+     */
+    private static volatile String appVersionName = "";
+
+    /** @versionName the installed version name; only its leading numbers ("0.1.9.1" of "0.1.9.1-dev") are kept */
+    static void setAppVersionName(String versionName) {
+        Matcher v = Pattern.compile("^\\d{1,3}(?:\\.\\d{1,3}){3}").matcher(versionName == null ? "" : versionName);
+        appVersionName = v.find() ? v.group() : "";
+    }
+
     /** "adb-<serial>-<suffix>", not the service types "_adb-tls-connect" and "_adb-tls-pairing" */
     private static final Pattern ADB_ID = Pattern.compile("(?<!\\w)adb-(?!tls-)[A-Za-z0-9]+-[A-Za-z0-9]+");
 
     /**
      * @text without personal data, before anything is shown for sending: the app's own folders as their
      * placeholders (@prefixes: path → "<files>" and so on, longest first), other paths in shared storage or app
-     * data as "<path>", user names in home folders, e-mail, MAC and IP addresses (not QEMU's own 10.0.2.x or
-     * loopback), and adb's mDNS names (they carry the phone's serial number).
+     * data as "<path>", user names in home folders, e-mail, MAC and IP addresses (not QEMU's own 10.0.2.x, loopback or the app's own
+     * version name), and adb's mDNS names (they carry the phone's serial number).
      */
     static String scrub(String text, Map<String, String> prefixes) {
         if (text == null || text.isEmpty()) {
@@ -1047,7 +1096,8 @@ final class CrashText {
             int a = Integer.parseInt(m.group(1)), b = Integer.parseInt(m.group(2)), c = Integer.parseInt(m.group(3)),
                     d = Integer.parseInt(m.group(4));
             boolean ip = a <= 255 && b <= 255 && c <= 255 && d <= 255;
-            boolean keep = !ip || a == 127 || a == 10 && b == 0 && c == 2 || a == 0 && b == 0 && c == 0 && d == 0;
+            boolean keep = !ip || a == 127 || a == 10 && b == 0 && c == 2 || a == 0 && b == 0 && c == 0 && d == 0
+                    || m.group().equals(appVersionName);
             m.appendReplacement(sb, keep ? Matcher.quoteReplacement(m.group()) : "<ip>");
         }
         m.appendTail(sb);
@@ -1224,12 +1274,7 @@ final class CrashText {
                 if (level >= 2 && !ls.isEmpty()) {
                     int keep = (int) Math.max(1, Math.ceil(ls.size() * Math.pow(0.7, level - 1)));
                     if (keep < ls.size()) {
-                        List<String> kept = new ArrayList<>(keep + 1);
-                        for (String l : ls.subList(0, ls.size() - keep)) {
-                            if (l.contains(FATAL)) {
-                                kept.add(l);
-                            }
-                        }
+                        List<String> kept = packKept(ls.subList(0, ls.size() - keep));
                         kept.addAll(ls.subList(ls.size() - keep, ls.size()));
                         notes.add(k.summary + ": all but its newest " + keep + " of " + ls.size() + " lines");
                         ls = kept;
@@ -1245,6 +1290,62 @@ final class CrashText {
             return new ReportPack.Built<>(String.join("\n", wrapped), wrapped);
         });
         return new Packed(f.value, f.notes);
+    }
+
+    /** At most this many of xnuhost's marker lines and of its error lines stay of what a packed block cuts. */
+    static final int PACK_MARKERS = 8, PACK_ERRORS = 6, HEAD_LINE = 160;
+
+    /**
+     * The lines of @cut (the old end of a log that a packed block leaves out) that stay: a reims fatal line always; of xnuhost's
+     * log (HostedCrash.packKey) the first PACK_MARKERS marker lines and the newest PACK_ERRORS error lines, each cut to HEAD_LINE
+     * characters (the "placed:" line is 900 with the boot arguments), in their order. A QEMU guest's log has none of those.
+     */
+    static List<String> packKept(List<String> cut) {
+        int n = cut.size();
+        boolean[] keep = new boolean[n];
+        int markers = 0, errors = 0;
+        for (int i = 0; i < n; i++) {
+            String l = cut.get(i);
+            if (l.contains(FATAL)) {
+                keep[i] = true;
+            } else if (markers < PACK_MARKERS && HostedCrash.marker(l)) {
+                keep[i] = true;
+                markers++;
+            }
+        }
+        for (int i = n - 1; i >= 0 && errors < PACK_ERRORS; i--) {
+            String l = cut.get(i);
+            if (!keep[i] && !HostedCrash.marker(l) && HostedCrash.packKey(l)) {
+                keep[i] = true;
+                errors++;
+            }
+        }
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            if (keep[i]) {
+                String l = cut.get(i);
+                out.add(l.contains(FATAL) || l.length() <= HEAD_LINE ? l : l.substring(0, HEAD_LINE - 1) + "…");
+            }
+        }
+        return out;
+    }
+
+    /**
+     * evidence()'s lines with the ones above the tail's heading cut to HEAD_LINE characters (an xnuhost marker such as "placed:"
+     * carries the boot arguments); the tail itself is left as it is.
+     */
+    static List<String> cutHead(List<String> evidence) {
+        List<String> out = new ArrayList<>(evidence.size());
+        boolean head = true;
+        for (String l : evidence) {
+            if (l.startsWith(TAIL_MARK)) {
+                head = false;
+                out.add(l);
+            } else {
+                out.add(head && l.length() > HEAD_LINE && !l.startsWith("--- ") ? l.substring(0, HEAD_LINE - 1) + "…" : l);
+            }
+        }
+        return out;
     }
 
     /** What one line adds to the issue's link. */

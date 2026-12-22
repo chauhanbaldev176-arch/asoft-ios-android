@@ -55,6 +55,39 @@ public class HostedRunTest {
     // -- the command line
 
     @Test
+    public void localeWordsCarryThePhonesZone() {
+        assertEquals("asoft_tz=Europe/Istanbul asoft_region=TR asoft_clock=24", HostedRun.localeWords("Europe/Istanbul", "TR", true));
+        assertEquals("asoft_tz=America/Argentina/Buenos_Aires asoft_region=419 asoft_clock=12",
+                HostedRun.localeWords("America/Argentina/Buenos_Aires", "419", false));
+        assertEquals("asoft_tz=Etc/GMT+5 asoft_clock=24", HostedRun.localeWords("Etc/GMT+5", "", true));
+        // no zone, or one that is no plain zoneinfo name: no asoft_tz, so the guest sets nothing
+        for (String odd : new String[] {null, "", "GMT+05:30", "../etc/localtime", "/etc/localtime", "Europe/", "a//b", "a b", "a;b",
+                "Europe/Istanbul\n", new String(new char[64]).replace((char) 0, (char) 120)}) {
+            assertEquals(odd, "asoft_region=TR asoft_clock=12", HostedRun.localeWords(odd, "TR", false));
+        }
+    }
+
+    @Test
+    public void guestWordsJoinTheOneBootArgsAdd() {
+        File f = new File("f");
+        List<String> plain = HostedRun.command("/e", f, f, f, 4096, null);
+        assertEquals(plain, HostedRun.command("/e", f, f, f, 4096, null, ""));
+        assertEquals(plain, HostedRun.command("/e", f, f, f, 4096, null, null));
+        List<String> c = HostedRun.command("/e", f, f, f, 4096, null, HostedRun.localeWords("Europe/Istanbul", "TR", true));
+        assertEquals(1, Collections.frequency(c, "boot-args-add=oneios-actuator=0 asoft_tz=Europe/Istanbul asoft_region=TR asoft_clock=24"));
+        assertFalse(c.contains(HostedRun.ACTUATOR_OFF));
+        // the words are the three of the guest's contract and nothing else
+        for (String bad : new String[] {"asoft_tz=a;b", "debug=0x14e", "asoft_tz=", "asoft_tz=a asoft_tz=b c", "asoft_tz=../x"}) {
+            try {
+                HostedRun.command("/e", f, f, f, 4096, null, bad);
+                fail(bad);
+            } catch (IllegalArgumentException e) {
+                // refused
+            }
+        }
+    }
+
+    @Test
     public void theCommandLineIsTheOverlayModesWithTheNatedWifi() {
         List<String> c = HostedRun.command("/lib/libxnuhost.so", new File("/f/image"), new File("/f/run/data"),
                 new File("/f/run/session"), 4096, null);
@@ -409,6 +442,109 @@ public class HostedRunTest {
         assertTrue(stale.contains("brightness") && stale.contains("haptic") && stale.contains("display-power"));
     }
 
+    // -- exit 2 because a live xnuhost holds the store
+
+    private static final String IN_USE_LINE = "[    0.012] xnuhost E data: /data/user/0/x/files/hosted27/run/data is in use by another xnuhost (pid 4242): not started";
+
+    @Test
+    public void anExit2WithTheInUseLineIsNotACrashButAnyOtherExit2IsAsItWas() {
+        assertTrue(HostedRun.inUseByAnother(2 << 8, IN_USE_LINE));
+        assertFalse(HostedRun.inUseByAnother(2 << 8, "xnuhost: bad setting wifi=x"));
+        assertFalse(HostedRun.inUseByAnother(2 << 8, ""));
+        assertFalse(HostedRun.inUseByAnother(2 << 8, null));
+        // only an exit with code 2: not 4 (a panic), not a signal, not an unknown status
+        assertFalse(HostedRun.inUseByAnother(4 << 8, IN_USE_LINE));
+        assertFalse(HostedRun.inUseByAnother(9, IN_USE_LINE));
+        assertFalse(HostedRun.inUseByAnother(-1, IN_USE_LINE));
+        assertFalse(HostedRun.inUseByAnother(0, IN_USE_LINE));
+        // the exit text of any exit 2 is unchanged
+        assertTrue(HostedRun.exitText(2 << 8).contains("exit 2"));
+    }
+
+    @Test
+    public void theLastLineIsTheLastThatIsNotEmpty() {
+        assertEquals("b", HostedRun.lastLine("a\nb\n\n  \n"));
+        assertEquals("b", HostedRun.lastLine("a\r\nb\r\n"));
+        assertEquals("", HostedRun.lastLine(""));
+        assertEquals("", HostedRun.lastLine(null));
+        assertTrue(HostedRun.inUseByAnother(2 << 8, HostedRun.lastLine("boot\n" + IN_USE_LINE + "\n")));
+    }
+
+    @Test
+    public void theLifeLineVariableIsNeverPassedOnFromTheApp() {
+        Map<String, String> base = new HashMap<>();
+        base.put("PATH", "/system/bin");
+        base.put("ASOFT_LIFE_FD", "99");
+        assertEquals(Arrays.asList("PATH=/system/bin"), Arrays.asList(HostedRun.environment(base)));
+        assertEquals("ASOFT_LIFE_FD", HostedRun.LIFE_FD);
+    }
+
+    // -- the logs of a start
+
+    private static File logFile(File root, String name) {
+        return new File(HostedRun.out(root), name);
+    }
+
+    private static void put(File f, String text) throws IOException {
+        Files.write(f.toPath(), text.getBytes(StandardCharsets.US_ASCII));
+    }
+
+    private static String get(File f) throws IOException {
+        return new String(Files.readAllBytes(f.toPath()), StandardCharsets.US_ASCII);
+    }
+
+    @Test
+    public void anExtraGenerationIsKeptForACutRunAndForOneThatEndedWithin10SecondsOfItsStart() {
+        assertTrue(HostedRun.keepExtraGeneration(true, -1));           // the run marker is still there: cut
+        assertTrue(HostedRun.keepExtraGeneration(true, 600_000));
+        assertTrue(HostedRun.keepExtraGeneration(false, 0));           // a run whose end was not seen
+        assertTrue(HostedRun.keepExtraGeneration(false, 700));
+        assertTrue(HostedRun.keepExtraGeneration(false, 10_000));      // within 10 s
+        assertFalse(HostedRun.keepExtraGeneration(false, 10_001));
+        assertFalse(HostedRun.keepExtraGeneration(false, 3_600_000));
+        assertFalse(HostedRun.keepExtraGeneration(false, -1));         // none known
+    }
+
+    @Test
+    public void aShortRunsLogPushesTheOneBeforeItToTheSecondGenerationInsteadOfDroppingIt() throws IOException {
+        File root = new File(dir, "hosted27");
+        HostedRun.prepare(root);
+        put(logFile(root, HostedRun.LOG_PREV), "the good run\n");
+        put(logFile(root, HostedRun.LOG), "the failed start\n");
+        HostedRun.prepare(root, true);
+        assertEquals("the failed start\n", get(logFile(root, HostedRun.LOG_PREV)));
+        assertEquals("the good run\n", get(logFile(root, HostedRun.LOG_PREV2)));
+        assertFalse(logFile(root, HostedRun.LOG).exists());
+    }
+
+    @Test
+    public void aNormalStartKeepsOneGenerationAsBefore() throws IOException {
+        File root = new File(dir, "hosted27");
+        HostedRun.prepare(root);
+        put(logFile(root, HostedRun.LOG_PREV), "older\n");
+        put(logFile(root, HostedRun.LOG), "last\n");
+        HostedRun.prepare(root, false);
+        assertEquals("last\n", get(logFile(root, HostedRun.LOG_PREV)));
+        assertFalse(logFile(root, HostedRun.LOG_PREV2).exists());
+    }
+
+    @Test
+    public void theExtraGenerationNeedsALogAndAPrevToMove() throws IOException {
+        File root = new File(dir, "hosted27");
+        HostedRun.prepare(root);
+        // no log at all (a start that was refused before it made one): nothing moves, the prev stays
+        put(logFile(root, HostedRun.LOG_PREV), "kept\n");
+        HostedRun.prepare(root, true);
+        assertEquals("kept\n", get(logFile(root, HostedRun.LOG_PREV)));
+        assertFalse(logFile(root, HostedRun.LOG_PREV2).exists());
+        // a log and no prev: it becomes the prev, no second generation is made up
+        Files.delete(logFile(root, HostedRun.LOG_PREV).toPath());
+        put(logFile(root, HostedRun.LOG), "only\n");
+        HostedRun.prepare(root, true);
+        assertEquals("only\n", get(logFile(root, HostedRun.LOG_PREV)));
+        assertFalse(logFile(root, HostedRun.LOG_PREV2).exists());
+    }
+
     // -- the settings
 
     @Test
@@ -429,18 +565,17 @@ public class HostedRunTest {
     }
     @Test
     public void theScreenQualityIsXnuhostsRenderFastWhenOn() {
-        // fast is the default: two thirds of the panel (960 x 2080 at @2x), for a phone that keeps Android running beside iOS
-        assertEquals(java.util.Collections.singletonList("render=fast"), HostedPrefs.extraSets(true));
-        assertTrue(HostedPrefs.extraSets(false).isEmpty());
+        // fast is the default: two thirds of the panel (960 x 2080 at @2x), for a phone that keeps Android running beside iOS.
+        // The display's plan carries it with the frame's size (HostedDisplayTest has the sizes).
         assertEquals("Fast", HostedPrefs.renderLabel(true));
         assertEquals("Full", HostedPrefs.renderLabel(false));
         java.util.List<String> fast = HostedRun.command("/lib/libxnuhost.so", new java.io.File("/i"), new java.io.File("/d"),
-                new java.io.File("/s"), 4096, HostedPrefs.extraSets(true));
+                new java.io.File("/s"), 4096, HostedDisplay.plan(HostedDisplay.AUTO, 100, true, new int[] {1440, 3120}).sets());
         int at = fast.indexOf("render=fast");
         assertTrue(fast.toString(), at > 0 && "--set".equals(fast.get(at - 1)));
         // the full-quality command has no render setting at all (xnuhost's unset is full)
         java.util.List<String> full = HostedRun.command("/lib/libxnuhost.so", new java.io.File("/i"), new java.io.File("/d"),
-                new java.io.File("/s"), 4096, HostedPrefs.extraSets(false));
+                new java.io.File("/s"), 4096, HostedDisplay.plan(HostedDisplay.AUTO, 100, false, new int[] {1440, 3120}).sets());
         assertFalse(full.toString(), full.toString().contains("render"));
     }
 

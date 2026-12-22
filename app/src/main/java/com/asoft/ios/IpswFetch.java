@@ -517,10 +517,29 @@ final class IpswFetch {
                 throw new IOException(it.member + ": not in the IPSW");
             }
             it.entry = e;
-            boolean ok = okFile(it).isFile();
             if (it.expect > 0 && it.expect != e.usize) {
                 throw new IOException(it.member + ": " + e.usize + " bytes in the IPSW, " + it.expect + " expected");
             }
+        }
+        // Invalidate every member's marks before any shared sparse output is rebuilt.
+        for (Item it : items) {
+            if (it.kind == Kind.SPARSE) {
+                if (!skeletonReady(it.out, ix)) {
+                    Files.deleteIfExists(okFile(it).toPath());
+                    Files.deleteIfExists(doneFile(it).toPath());
+                }
+            } else {
+                if (!hasLength(it.out, it.entry.usize)) {
+                    Files.deleteIfExists(okFile(it).toPath());
+                }
+                if (!hasLength(downloadTarget(it), it.entry.csize)) {
+                    Files.deleteIfExists(doneFile(it).toPath());
+                }
+            }
+        }
+        for (Item it : items) {
+            Entry e = it.entry;
+            boolean ok = okFile(it).isFile();
             byte[] lh = localHeader(e);
             it.total = e.csize;
             it.done.set(ok ? e.csize : doneBytes(it));
@@ -542,12 +561,24 @@ final class IpswFetch {
         return b;
     }
 
+    private static boolean hasLength(File file, long length) {
+        return file.isFile() && file.length() == length;
+    }
+
+    private static boolean skeletonReady(File out, Index ix) {
+        return hasLength(out, ix.size) && new File(out.getPath() + ".tail").isFile();
+    }
+
+    private static File downloadTarget(Item it) {
+        return it.kind == Kind.FILE && it.entry.method == 8 ? new File(it.out.getPath() + ".z") : it.out;
+    }
+
     /** The sparse copy: the IPSW's length (no blocks behind it) and its tail at its own place. */
     static void skeleton(File out, Index ix) throws IOException {
-        File mark = new File(out.getPath() + ".tail");
-        if (out.isFile() && out.length() == ix.size && mark.isFile()) {
+        if (skeletonReady(out, ix)) {
             return;
         }
+        File mark = new File(out.getPath() + ".tail");
         out.getParentFile().mkdirs();
         // SPARSE: on a PC's NTFS a file extended without it takes its whole length on the disk
         // (Android's f2fs and ext4 leave holes anyway); the tail ends at the IPSW's last byte
@@ -633,7 +664,7 @@ final class IpswFetch {
         }
         // the zip's bytes as they are, chunk by chunk: into the sparse copy at their own offsets, or
         // (a member of its own) the stored bytes at 0, or a big deflated member's raw bytes into OUT.z
-        File target = it.kind == Kind.SPARSE ? it.out : e.method == 0 ? it.out : new File(it.out.getPath() + ".z");
+        File target = downloadTarget(it);
         long base = it.kind == Kind.SPARSE ? e.data : 0;
         target.getParentFile().mkdirs();
         try (RandomAccessFile f = new RandomAccessFile(target, "rw")) {

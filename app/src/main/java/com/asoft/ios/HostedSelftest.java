@@ -92,7 +92,8 @@ final class HostedSelftest {
             }
             if (pac != null && !pac.startsWith("yes")) {
                 if (pac.startsWith("no")) {
-                    return "This phone's CPU has no pointer authentication (Armv8.3 and newer cores have it); iOS 27 needs it.";
+                    return "iOS 27 needs hardware pointer authentication (PAC), but the engine did not find it on this phone."
+                            + " Instead, try Set up under iOS 16, which can use CPU emulation.";
                 }
                 return "This phone's pointer authentication keys " + (pac.contains("fork") ? "change when an app starts a process"
                         : "differ between threads") + "; iOS 27 needs one set of keys.";

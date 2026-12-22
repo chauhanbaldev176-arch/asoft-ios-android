@@ -35,6 +35,11 @@ final class HostedPrefs {
         if (chosen != 0) {
             return clampRam(chosen);
         }
+        return ramDefault(c);
+    }
+
+    /** What this phone's memory gets while none is chosen ({@link HostedGate#ramFor} of ActivityManager's totalMem). */
+    static int ramDefault(Context c) {
         long total = 0;
         android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
         if (am != null) {
@@ -43,6 +48,23 @@ final class HostedPrefs {
             total = mi.totalMem;
         }
         return HostedGate.ramFor(total);
+    }
+
+    /** The iOS 27 menu's line for the guest RAM: "iOS 27's memory: 4 GB…". */
+    static String ramMenu(int mib) {
+        return "iOS 27's memory: " + clampRam(mib) / 1024 + " GB…";
+    }
+
+    /**
+     * One choice of the memory list: the size, then what sets it apart. Less than this phone's default leaves Android more
+     * (3072 has not been run on any phone: HostedGate.ramFor); more can have Android close iOS.
+     */
+    static String ramLabel(int mib, int defaultMiB) {
+        String size = mib / 1024 + " GB";
+        if (mib == defaultMiB) {
+            return size + " (default for this phone)";
+        }
+        return size + (mib > defaultMiB ? " (Android may close iOS)" : " (leaves Android more)");
     }
 
     static void setRamMiB(Context c, int mib) {
@@ -94,6 +116,21 @@ final class HostedPrefs {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_RUN_LIMIT, "");
     }
 
+    private static final String KEY_LAST_RUN_MS = "last-run-ms";
+
+    /**
+     * How long the last run lived, spawn to end, in ms: 0 for a run whose end the app did not see (HostedService.settleUnseenEnd).
+     * HostedRun.keepExtraGeneration reads it at the next start.
+     */
+    static void setLastRunMs(Context c, long ms) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(KEY_LAST_RUN_MS, Math.max(0, ms)).commit();
+    }
+
+    /** The last run's length in ms; -1 when none is known. */
+    static long lastRunMs(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_LAST_RUN_MS, -1);
+    }
+
     private static final String KEY_LAST_READY_S = "last-ready-s";
 
     /** How long the last start in the app took to iOS's first picture, in seconds (HostedService), for the home card's line. */
@@ -121,8 +158,8 @@ final class HostedPrefs {
     /**
      * The screen quality: fast (the default) has xnuhost draw iOS at two thirds of the panel (960 x 2080 at @2x on the S25
      * Ultra, where full is 1440 x 3120 at @3x): less for the GPU and the CPU to do, so the phone stays cooler and Android,
-     * which keeps running beside the guest here, keeps more room. It is xnuhost's own render=fast; the screen takes the
-     * frame's size from the engine's hello, so nothing else changes. Read when a run starts.
+     * which keeps running beside the guest here, keeps more room. It is xnuhost's own render=fast (HostedDisplay.Plan.sets
+     * adds it); the screen takes the frame's size from the engine's hello, so nothing else changes. Read when a run starts.
      */
     static boolean renderFast(Context c) {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_RENDER_FAST, true);
@@ -153,14 +190,43 @@ final class HostedPrefs {
         return true;
     }
 
-    /** The "key=value" settings a run adds to xnuhost's command line for the screen quality (HostedRun.command's extraSets). */
-    static List<String> extraSets(boolean renderFast) {
-        List<String> sets = new ArrayList<>();
-        if (renderFast) {
-            sets.add("render=fast");
-        }
-        return sets;
+    private static final String KEY_DISPLAY_SIZE = "display-size", KEY_DISPLAY_ZOOM = "display-zoom";
+
+    /**
+     * The screen iOS 27 is drawn for (HostedDisplay): "auto", the screen the start is asked on (a foldable's inner or
+     * cover screen, whichever shows the app then), unless the user fixed a "WIDTHxHEIGHT". Read when a run starts.
+     */
+    static String displaySize(Context c) {
+        return HostedDisplay.cleanSize(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_DISPLAY_SIZE, HostedDisplay.AUTO));
     }
+
+    static void setDisplaySize(Context c, String size) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_DISPLAY_SIZE, HostedDisplay.cleanSize(size)).apply();
+    }
+
+    /**
+     * The size of iOS 27's interface on that screen, in percent (HostedDisplay.ZOOMS), or HostedDisplay.ZOOM_AUTO while
+     * none was chosen by hand (nothing stored, as on an install from before this was kept apart from 100 %): the start
+     * then takes HostedDisplay.defaultZoom of the screen. Read when a run starts.
+     */
+    static int displayZoom(Context c) {
+        int stored = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_DISPLAY_ZOOM, HostedDisplay.ZOOM_AUTO);
+        return stored <= 0 ? HostedDisplay.ZOOM_AUTO : HostedDisplay.clampZoom(stored);
+    }
+
+    /** Keeps the chosen UI size; HostedDisplay.ZOOM_AUTO forgets it (back to the screen's default). */
+    static void setDisplayZoom(Context c, int percent) {
+        android.content.SharedPreferences.Editor e = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
+        if (percent <= 0) {
+            e.remove(KEY_DISPLAY_ZOOM);
+        } else {
+            e.putInt(KEY_DISPLAY_ZOOM, HostedDisplay.clampZoom(percent));
+        }
+        e.apply();
+    }
+
+    /** What iOS 27's screen says when its picture was started for another screen than the one it is shown on (HostedScreenActivity). */
+    static final String OTHER_SCREEN_HINT = "iOS 27 was started for another screen size. Turn it off and start it again to fill this one.";
 
     /** A dev build's measuring runs: more arguments for xnuhost, one a line, in this file of the mode's folder. */
     static final String DEV_ARGS = "dev-args.txt";

@@ -69,7 +69,12 @@ final class PortConf {
         Map<String, Object> match = deviceTables.get("match");
         Map<String, Object> panel = deviceTables.get("panel");
         String[] parts = path.split("/");
-        out.put("port.format", "1");
+        // the highest format among the port's own file and its layers: a reader that knows fewer formats refuses the whole file
+        int format = PortSchema.formatOf(deviceTables.get("port"));
+        for (PortLayer l : ordered) {
+            format = Math.max(format, l.format);
+        }
+        out.put("port.format", String.valueOf(format));
         out.put("port.id", parts.length == 4 ? parts[1] + "/" + parts[2] : "");
         out.put("port.device", (String) match.get("device"));
         out.put("port.soc", (String) match.get("soc"));

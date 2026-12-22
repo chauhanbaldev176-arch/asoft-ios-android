@@ -1,0 +1,366 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  User-facing text. English is the default and the only language so far.
+  Not here on purpose: AppLog lines, crash / GPU / "Works on this phone" reports, the helper VM's ASOFT: markers,
+  log patterns, and anything a JVM unit test asserts on.
+  Keys: <screen>_<part>_<role>, snake_case. Roles: _title, _message, _body, _button, _desc (content description),
+  _toast. Placeholders are always numbered (%1$s, %1$d).
+-->
+<resources>
+    <!-- Common -->
+    <string name="common_home_back">‹ Home</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_close">Close</string>
+    <string name="common_ok">OK</string>
+    <string name="common_turn_on">Turn on</string>
+    <string name="common_turn_off">Turn off</string>
+
+    <!-- Credits -->
+    <string name="credits_title">Credits</string>
+    <!-- %1$s: the URL of the CREDITS.md page on GitHub -->
+    <string name="credits_fallback_body">They are on GitHub: [CREDITS.md](%1$s).</string>
+
+    <!-- iOS 27 side bar. The _desc texts are content descriptions, tooltips and long-press toasts. -->
+    <string name="hosted_bar_home_desc">Home</string>
+    <string name="hosted_bar_side_desc">Side button: lock or wake iOS</string>
+    <string name="hosted_bar_touch_desc">Touch lock: touches do not reach iOS</string>
+    <string name="hosted_bar_pin_desc">Pin the app: Android\'s edge swipes stay away from iOS</string>
+    <string name="hosted_bar_off_desc">Turn iOS 27 off</string>
+    <string name="hosted_bar_handle_toast">Tap: show or hide the buttons. Drag: move the bar up or down.</string>
+    <string name="hosted_bar_touch_on_toast">Touch lock on: touches do not reach iOS</string>
+    <string name="hosted_bar_touch_off_toast">Touch lock off</string>
+    <!-- %1$s: the system's error message -->
+    <string name="hosted_bar_pin_failed_toast">Android did not pin the app: %1$s</string>
+    <string name="hosted_bar_off_title">Turn iOS 27 off?</string>
+    <string name="hosted_bar_off_message">iOS 27 is ended the way a power-off ends it: its apps close and its storage is synced. What is open in iOS is lost; the next start boots.</string>
+    <string name="hosted_bar_off_confirm_button">Turn off</string>
+
+    <!-- Logs screen. Report text, the GPU check's own summary and the app's log lines stay English. -->
+    <string name="logs_title">Logs</string>
+    <string name="logs_intro_body">What the app kept when something went wrong, newest first, and the logs of the system that runs now: the guest\'s console and QEMU\'s own output, readable at any time, not only after a failure. Nothing is sent by itself: Share and Report on GitHub show you the text first; paths inside the app are shortened and nothing personal is in it.</string>
+    <string name="logs_empty_body">Nothing went wrong so far: no records.</string>
+    <string name="logs_app_logs_title">The app\'s own logs</string>
+    <string name="logs_app_log_title">App log</string>
+    <string name="logs_app_log_body">What the app decided and why: starts, saves, setups</string>
+    <string name="logs_app_log_empty_message">empty</string>
+    <string name="logs_app_log_meta_body">Its newest part: what the app decided and why (starts, saves, setups, the helper VM).</string>
+    <string name="logs_gpu_check_title">GPU check</string>
+    <string name="logs_gpu_check_passed_message">passed</string>
+    <string name="logs_gpu_check_failed_message">not passed</string>
+    <string name="logs_system_logs_title">The system\'s logs</string>
+    <string name="logs_loading_body">Loading…</string>
+    <string name="logs_record_kind_guest_body">a guest\'s end</string>
+    <string name="logs_record_kind_setup_body">a setup that stopped</string>
+    <string name="logs_record_kind_app_body">the app\'s own end</string>
+    <!-- %1$s and %2$s: sizes, as RunLogs.size() gives them -->
+    <string name="logs_run_tail_body">the last %1$s of %2$s</string>
+    <string name="logs_gone_toast">This log is gone</string>
+    <string name="logs_share_button">Share</string>
+    <string name="logs_share_file_button">Share as a file</string>
+    <string name="logs_refresh_button">Refresh</string>
+    <string name="logs_report_button">Report on GitHub</string>
+    <string name="logs_delete_button">Delete</string>
+    <string name="logs_delete_title">Delete this record?</string>
+    <string name="logs_delete_message">It cannot be shared or reported afterwards.</string>
+    <string name="logs_delete_all_button">Delete all records</string>
+    <plurals name="logs_delete_all_title">
+        <item quantity="one">Delete all %1$d record?</item>
+        <item quantity="other">Delete all %1$d records?</item>
+    </plurals>
+    <string name="logs_delete_all_message">They cannot be shared or reported afterwards. The app\'s log and the GPU check stay.</string>
+    <string name="logs_delete_all_confirm_button">Delete all</string>
+    <string name="logs_gpu_unsupported_title">This GPU is not supported yet</string>
+    <string name="logs_gpu_issues_button">See the GPU issues</string>
+    <!-- %1$s: the GPU family, as CrashText.gpuFamily() gives it -->
+    <string name="logs_gpu_family_issues_button">See the %1$s issues</string>
+    <string name="logs_report_anyway_button">Report anyway</string>
+    <string name="logs_nothing_title">Nothing to report</string>
+    <string name="logs_nothing_message">This log holds only routine lines: no error, no stop. If something went wrong anyway, describe it in words.</string>
+    <string name="logs_describe_button">Describe it</string>
+
+    <!-- Settings: the home screen's own settings, the rows and the dialogs behind them.
+         What a system's own panel shows stays in its panel, and stays English for now. -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_free_memory_title">Free memory for iOS</string>
+    <string name="settings_keep_screen_title">Keep screen on during setup</string>
+    <string name="settings_wadb_title">Wireless debugging</string>
+    <string name="settings_setup_window_title">Small window during setup</string>
+    <string name="settings_updates_title">Check for updates</string>
+    <string name="settings_setup_system_title">Set up or add a system</string>
+    <string name="settings_logs_title">Logs</string>
+    <string name="settings_credits_title">Credits</string>
+    <string name="settings_engine_test_title">Engine test</string>
+
+    <!-- The state each row shows after its name. -->
+    <string name="settings_toggle_on">On</string>
+    <string name="settings_toggle_off">Off</string>
+    <string name="settings_free_memory_pair_first">Pair first</string>
+    <plurals name="settings_logs_records">
+        <item quantity="one">1 record</item>
+        <item quantity="other">%1$d records</item>
+    </plurals>
+    <string name="settings_wadb_pairing">Pairing…</string>
+    <string name="settings_wadb_not_paired">Not paired</string>
+    <string name="settings_wadb_pair_again">Pair again</string>
+    <string name="settings_wadb_connected">Connected</string>
+    <string name="settings_wadb_paired_off">Paired, off now</string>
+    <string name="settings_wadb_paired">Paired</string>
+
+    <!-- Free memory for iOS -->
+    <string name="settings_free_memory_confirm_title">Free memory while iOS runs?</string>
+    <string name="settings_free_memory_confirm_message">While iOS runs, and only then, this app ends the background processes of your other apps every 90 s, as Android does itself when memory runs short (and once before a setup step that needs the memory). iOS needs 4 to 8 GB, and a save 3 GB more; without the room Android may close this app, iOS with it.\n\nYour other apps are not force-stopped: their alarms and notifications stay. But an app you left in the background starts again from its first screen when you open it, and music or a call keeps running only if it shows a notification.</string>
+
+    <!-- The setup's screen wake lock, and its small window -->
+    <string name="settings_keep_screen_confirm_title">Keep the screen on during a setup?</string>
+    <string name="settings_keep_screen_confirm_message">While a setup runs, the app holds a screen wake lock: the display stays on even if another screen is showing, so Android keeps the boot on its fast cores. It does not change the brightness. The screen and the phone use more power and get warmer: turn the brightness down and keep the phone on its charger. With this off, the setup screen still keeps the display on while it is open.</string>
+    <!-- %1$s: the small window's state, on or off -->
+    <string name="settings_setup_window_confirm_title">Small window during setup: %1$s</string>
+
+    <!-- The setups' wait for heat -->
+    <string name="settings_heat_wait_confirm_title">Keep a setup running when the phone is hot?</string>
+    <string name="settings_heat_wait_confirm_message">While a setup runs, the app pauses it when Android reports the phone\'s heat as \"severe\" or worse, and goes on when the phone has cooled down. Some phones report severe while they are barely warm, and their setup crawls for it.\n\nWith this off, a setup never pauses for heat, however hot Android says the phone is: the phone gets hotter, Android slows it down, and on a phone that is really hot a step can fail or the phone can switch itself off. Take it out of its case, keep it out of the sun, and pause the setup yourself if the phone gets too hot to hold.</string>
+
+    <!-- Wireless debugging: the pairing, its code, and the test -->
+    <string name="settings_wadb_pairing_title">Pairing</string>
+    <string name="settings_wadb_pair_title">Pair with Wireless debugging</string>
+    <string name="settings_wadb_pair_message">Android 14 and later let an app end only its own background processes. Paired with this phone\'s Wireless debugging, the app can ask Android to end those of your other apps while iOS runs, so Android does not close iOS for lack of memory.\n\n1. Tap Pair: Developer options open.\n2. Wireless debugging (needs Wi-Fi): on, then \"Pair device with pairing code\".\n3. A notification of this app asks for the six digits: type them there, without leaving that screen. (No reply field? Put this app and Settings side by side in split screen, then here: Wireless debugging > Type the code here.)\n\nOnly this app, on this phone, uses the pairing. After a restart of the phone Wireless debugging is off until you turn it on again.</string>
+    <!-- %1$s: Wireless debugging's status, as WirelessAdb reports it -->
+    <string name="settings_wadb_status_message">%1$s.\n\nWhile iOS runs, the app asks Android through it to end the background processes of other apps (Free memory while iOS runs).\n\nAfter a restart of the phone Wireless debugging is off until you turn it on again (Developer options, on Wi-Fi); the pairing stays.</string>
+    <string name="settings_wadb_open_developer_options_button">Open Developer options</string>
+    <string name="settings_wadb_type_code_button">Type the code here</string>
+    <string name="settings_wadb_test_button">Test now</string>
+    <string name="settings_wadb_unpair_button">Unpair</string>
+    <string name="settings_wadb_pair_button">Pair</string>
+    <string name="settings_wadb_unpaired_toast">Unpaired. Settings still lists the key under Wireless debugging > Paired devices: remove it there too.</string>
+    <string name="settings_wadb_not_running_toast">The pairing is not running: tap Pair first.</string>
+    <string name="settings_wadb_notifications_toast">The pairing code is typed into a notification of this app: allow its notifications first.</string>
+    <string name="settings_wadb_developer_options_toast">Developer options are off: Settings > About phone > Software information, tap Build number seven times, then open Developer options.</string>
+    <string name="settings_wadb_testing_toast">Asking Android…</string>
+    <!-- %1$d: memory available before, in MB; %2$d: the same after, in MB -->
+    <string name="settings_wadb_test_ok_message">It works: available memory %1$d MB before, %2$d MB after.</string>
+    <!-- %1$s: the error -->
+    <string name="settings_wadb_test_failed_message">It did not work: %1$s.</string>
+
+    <!-- The pairing code typed in the app, for a phone whose notification has no reply field -->
+    <string name="settings_wadb_code_title">Pairing code</string>
+    <string name="settings_wadb_code_message">Type the six digits Settings shows in its pairing dialog.</string>
+    <string name="settings_wadb_code_port_message">Type the six digits Settings shows in its pairing dialog, and the port next to the IP address (as in 192.168.1.5:37215, the port is 37215).</string>
+    <string name="settings_wadb_code_hint">Six digits</string>
+    <string name="settings_wadb_port_hint">Port (the number after the colon)</string>
+
+    <!-- The port request page. What PortRequest itself gives (the steps of a pull request, the issue, the saved file) stays
+         in that class on purpose: it is plain Java, so a JVM test reads the words. -->
+    <string name="port_request_back_link">‹ Back</string>
+    <string name="port_request_gone_toast">The request is no longer in memory: make it again.</string>
+    <string name="port_request_read_it_link">Read it</string>
+    <string name="port_request_pr_title">As a pull request (recommended)</string>
+    <string name="port_request_pr_body">The port file can be written straight onto your pull request, so your phone\'s port is made faster, and your name is among the project\'s contributors. Two steps; the first is needed only once.</string>
+    <string name="port_request_fork_head">Step 1: your copy of the project</string>
+    <string name="port_request_fork_head_once">Step 1: your copy of the project (once)</string>
+    <string name="port_request_fork_button">Make your copy on GitHub</string>
+    <string name="port_request_fork_again_button">Open that page again</string>
+    <string name="port_request_pr_button">Open the request on GitHub</string>
+    <string name="port_request_pr_opened_message">Opened. Once GitHub shows your pull request you are done and can close this page; GitHub writes to you when someone answers.</string>
+    <string name="port_request_issue_title">Or as an issue</string>
+    <string name="port_request_issue_button">Open it as an issue</string>
+    <string name="port_request_issue_opened_message">Opened. Once GitHub shows your issue you are done and can close this page.</string>
+    <string name="port_request_facts_title">Everything that goes to GitHub</string>
+    <string name="port_request_not_saved_title">The file was not saved</string>
+    <string name="port_request_open_github_button">Open GitHub</string>
+    <string name="port_request_saving_toast">Saving the facts to Downloads…</string>
+    <string name="port_request_no_browser_toast">No browser to open GitHub with</string>
+    <!-- The setup page: the iOS 16, iOS 26 and watchOS sections and their dialogs -->
+    <!-- The question before a Cancel deletes a setup; the two routes delete different things. -->
+    <string name="setup_cancel_title">Cancel the install?</string>
+    <string name="setup_cancel_16_message">What was downloaded and built so far is deleted.</string>
+    <string name="setup_cancel_26_message">What was downloaded and built for it is deleted (an installed iOS 26 or watchOS stays).</string>
+    <string name="setup_cancel_button">Cancel install</string>
+    <string name="setup_keep_going_button">Keep going</string>
+    <string name="setup_set_up_button">Set up</string>
+    <string name="setup_resume_button">Resume</string>
+    <string name="setup_check_gpu_button">Check the GPU</string>
+
+    <!-- iOS 16 -->
+    <string name="setup_16_body">iOS 16.7.16 for the iPhone X: about 5.8 GB from Apple\'s own servers, then the phone builds the iOS disk itself, as the PC installer does, and starts iOS once so that your first start is quick. About 1.5 hours on a Galaxy S25 Ultra. Keep the phone on its charger; you can use it meanwhile.</string>
+    <string name="setup_16_info_message">5.8 GB from Apple, about 1.5 hours. Keep the phone on its charger.</string>
+    <string name="setup_16_complete_message">Start it from the home screen: it comes up in about 10 s.</string>
+    <string name="setup_16_replaces_message">Importing or installing again replaces it: this iPhone\'s settings, apps and saves go.</string>
+    <string name="setup_wifi_only_title">Download on Wi-Fi only</string>
+    <string name="setup_download_title">Download</string>
+    <string name="setup_downloads_title">Downloads</string>
+    <string name="setup_steps_title">Steps</string>
+    <!-- One step's line: the marker stays inside the string (a done step, the one that runs, one still to come) -->
+    <string name="setup_step_done_message">✓  %1$s</string>
+    <string name="setup_step_now_message">●  %1$s</string>
+    <!-- %2$d: how far the step is -->
+    <string name="setup_step_now_pct_message">●  %1$s (%2$d%%)</string>
+    <string name="setup_step_waiting_message">○  %1$s</string>
+    <!-- %1$s: free room; %2$s: the room the install needs at its height -->
+    <string name="setup_free_space_message">%1$s free on this phone; the install needs about %2$s more at its height and leaves about 6.5 GB.</string>
+    <!-- %1$s: free room -->
+    <string name="setup_free_on_phone_message">%1$s free on this phone</string>
+    <!-- %1$s: the bytes got; %2$s: the bytes in all -->
+    <string name="setup_download_progress_message">%1$s of %2$s from Apple</string>
+    <!-- %1$s: the bytes in all, known before the download -->
+    <string name="setup_planned_message">%1$s from Apple</string>
+    <string name="setup_from_apple_message">From Apple</string>
+    <string name="setup_downloaded_message">Downloaded and checked</string>
+    <!-- %1$.1f: MB a second; %2$s: the time left; %3$d: connections; %4$s: the servers, or empty -->
+    <string name="setup_speed_message">%1$.1f MB/s · %2$s left · %3$d connections%4$s</string>
+    <string name="setup_no_network_message">No internet connection: it goes on by itself when the phone is online again</string>
+    <string name="setup_waiting_wifi_message">Waiting for Wi-Fi (Download on Wi-Fi only is on)</string>
+    <string name="setup_paused_message">Paused: what came stays, Resume goes on from there</string>
+    <string name="setup_paused_26_message">Paused: what is done stays, Resume goes on from there</string>
+    <string name="setup_finding_servers_message">Finding Apple\'s fastest servers…</string>
+    <!-- A file under the download -->
+    <string name="setup_file_checked_message">✓ %1$s checked</string>
+    <string name="setup_checking_message">Checking…</string>
+    <string name="setup_file_failed_message">✕ failed</string>
+    <!-- %1$s: why it failed -->
+    <string name="setup_file_failed_reason_message">✕ %1$s</string>
+    <!-- %1$s: the bytes got; %2$s: the bytes in all -->
+    <string name="setup_file_of_message">%1$s of %2$s</string>
+    <string name="setup_share_log_button">Share log</string>
+    <string name="setup_report_button">Report on GitHub</string>
+    <string name="setup_other_a26_message">iOS 26 or watchOS is being set up: one install at a time.</string>
+    <string name="setup_other_a27_message">iOS 27 is being set up: one install at a time.</string>
+    <string name="setup_close_ios_first_16_message">Close iOS first (side bar &gt; Saves &gt; Save and close): the setup needs its memory.</string>
+    <string name="setup_close_ios_first_26_message">Close iOS first (side bar &gt; Saves &gt; Save and close): the setup needs its memory and its QEMU.</string>
+    <string name="setup_low_memory_16_message">the iOS 16 setup</string>
+    <string name="setup_low_memory_26_message">the setup</string>
+    <string name="setup_battery_message">The setup takes over an hour</string>
+
+    <!-- iOS 26 and watchOS from Apple -->
+    <string name="setup_26_body">iOS 26.6.2 and watchOS 27.2 run on the cloudOS 26.4 research kernel and draw through the phone\'s GPU. The phone downloads Apple\'s files itself and builds their disks as the PC installer does: iOS 26 is about 10 GB from Apple and several hours of work, watchOS about 5 GB and about an hour, and their shared part 1 GB once. Keep the phone on its charger and on Wi-Fi.</string>
+    <string name="setup_26_watch_body">watchOS 27.2 for an Apple Watch Series 9. It uses the same cloudOS files as iOS 26 (about 1 GB, downloaded once) and the same GPU check.</string>
+    <string name="setup_26_also_watch_title">Set up watchOS in the same run</string>
+    <string name="setup_26_also_ios26_title">Set up iOS 26 in the same run</string>
+    <string name="setup_26_no_dm_title">Leave out DataMigration (a faster second boot)</string>
+    <string name="setup_26_installed_message">Start it from the home screen.</string>
+    <string name="setup_26_info_message">About 10.2 GB from Apple, several hours. Needs about 48 GB free while it builds, keeps about 12 GB.</string>
+    <string name="setup_26_watch_info_message">About 5 GB from Apple, about an hour. Needs about 20 GB free while it builds, keeps about 4 GB.</string>
+    <string name="setup_26_watch_needs_check_message">Needs the GPU check first (see iOS 26).</string>
+    <string name="setup_26_watch_failed_message">This phone\'s GPU is not supported yet (see iOS 26).</string>
+    <string name="setup_another_running_message">Another install is running: let it finish first.</string>
+    <string name="setup_working_message">Working</string>
+    <string name="setup_paused_state_message">Paused</string>
+    <string name="setup_stopped_state_message">Stopped</string>
+    <string name="setup_shared_part_title">Shared part</string>
+    <string name="setup_hold_hot_message">Paused: the phone is hot. It goes on by itself when it cools down.</string>
+    <string name="setup_charger_message">Not on the charger: it keeps going, and waits for the charger below 15 %</string>
+    <!-- The run's room; %1$s: free room; %2$s and %3$s: the clauses below, or empty -->
+    <string name="setup_run_free_message">%1$s free on this phone%2$s%3$s</string>
+    <string name="setup_run_need_message">; the next step needs about %1$s</string>
+    <string name="setup_run_peak_message">; this run\'s peak so far %1$s</string>
+    <string name="setup_no_dm_on_message">The setup writes what DataMigration would leave, and iOS\'s second boot only starts it and makes the wallpaper (on a Galaxy S25 Ultra 17 min, against 29 to 55 min with DataMigration).</string>
+    <string name="setup_no_dm_off_message">iOS\'s second boot runs DataMigration (about an hour on a phone).</string>
+    <string name="setup_no_dm_late_message">This setup is already past its apps step: it is written just before the second boot, with no new download. If that cannot be done the boot runs DataMigration as before.</string>
+    <string name="setup_no_dm_new_message">New: tested on one phone and a PC.</string>
+    <string name="setup_no_dm_locked_message"> This setup\'s disk is already made this way: to change it, cancel the setup and set it up again.</string>
+
+    <!-- The GPU check -->
+    <string name="setup_gpu_checking_message">Checking this phone\'s GPU… (about 10 s)</string>
+    <string name="setup_gpu_first_message">First, a short check that this phone\'s GPU can run them (a few tests with Vulkan, nothing is downloaded).</string>
+    <string name="setup_gpu_compat_message">\nExperimental: iOS 26 and watchOS will run on this phone\'s own graphics driver, which we could not test on this GPU. They may be slow, draw wrong pictures or stop. Send a report from Logs either way: it helps.</string>
+    <string name="setup_gpu_nosparse_message">\nThis GPU\'s driver cannot do sparse binds from host memory, so iOS 26 and watchOS run in a compatibility mode that can stop after long use. The app saves before that when it can.</string>
+    <string name="setup_gpu_needs_message">\n\nIt needs:</string>
+    <string name="setup_gpu_never_message">\n\nThere is no mode without the GPU, so they cannot be installed here. You can still send us the check\'s log: it helps us know which phones people have.</string>
+    <!-- %1$s: CrashText.GPU_KNOWN -->
+    <string name="setup_gpu_known_message">\n\n%1$s The check\'s log below says what this GPU\'s driver lacks, if you want to send it.</string>
+    <string name="setup_gpu_issues_link">See the GPU issues</string>
+    <!-- %1$s: the GPU family -->
+    <string name="setup_gpu_family_link">See the %1$s issues</string>
+    <string name="setup_gpu_copy_button">Copy log</string>
+    <string name="setup_gpu_copied_toast">The log is copied</string>
+    <string name="setup_gpu_share_title">Send the GPU check\'s log</string>
+    <string name="setup_gpu_check_again_button">Check again</string>
+    <!-- %1$s: the phone's model, as Android names it -->
+    <string name="setup_gpu_share_subject">ASoftware iOS GPU check: %1$s</string>
+    <!-- The clipboard's own label for the copied check (Android shows it to the user) -->
+    <string name="setup_gpu_clip_label">ASoftware GPU check</string>
+
+    <!-- The setup page itself: its title, its way back, the banner of a finished run -->
+    <string name="setup_title">Set up</string>
+    <string name="setup_this_setup_title">This setup</string>
+    <string name="setup_home_link">‹  Home</string>
+    <string name="setup_home_desc">Back to the home screen</string>
+    <string name="setup_logs_link">Logs</string>
+    <string name="setup_go_home_button">Go to home</string>
+    <string name="setup_not_arm_title">Not an ARM phone</string>
+    <string name="setup_16_done_message">iOS 16 is set up.</string>
+    <string name="setup_26_iw_done_message">iOS 26 and watchOS are set up.</string>
+    <string name="setup_26_watch_done_message">watchOS is set up.</string>
+    <string name="setup_26_done_message">iOS 26 is set up.</string>
+    <string name="setup_done_message">It is set up.</string>
+    <string name="setup_start_tail_message"> Start it from the home screen.</string>
+
+    <!-- The import from a file or from the PC -->
+    <string name="setup_importing_title">Bringing it in from the PC</string>
+    <string name="setup_import_stopped_title">The import stopped</string>
+    <string name="setup_import_done_detail">done</string>
+    <string name="setup_import_stopped_detail">open to see why</string>
+    <string name="setup_close_ios_first_import_message">Close iOS first (side bar &gt; Saves &gt; Save and close).</string>
+    <string name="setup_import_26_title">Bring in iOS 26?</string>
+    <string name="setup_import_watch_title">Bring in watchOS?</string>
+    <string name="setup_import_replace_title">Replace iOS on this phone?</string>
+    <string name="setup_import_replace_message">What the file replaces goes first: that system\'s disk with its settings, apps and saves (a user disk of iOS 26 or the watch is kept as .old). Then the new one is copied in.</string>
+    <string name="setup_replace_button">Replace</string>
+    <string name="setup_import_starting_message">Starting… keep this screen open.</string>
+    <!-- %1$s: what is being read; %2$.1f and %3$.1f: the GB done and in all -->
+    <string name="setup_import_progress_message">%1$s: %2$.1f of %3$.1f GB</string>
+    <!-- %1$s: what is being read -->
+    <string name="setup_import_working_message">%1$s…</string>
+    <!-- %1$s: the system; %2$d: the seconds it took; %3$s: the notes, or empty -->
+    <string name="setup_import_done_message">%1$s is set up (%2$d s).%3$s</string>
+    <string name="setup_start_16_button">Start iOS 16 (the first start takes a few minutes)</string>
+    <string name="setup_16_system_title">iOS 16</string>
+    <string name="setup_26_system_title">iOS 26</string>
+    <string name="setup_watch_system_title">watchOS</string>
+
+    <!-- Bringing it from the PC -->
+    <string name="setup_pc_title">From your PC</string>
+    <string name="setup_pc_state_message">Instead of the download</string>
+    <!-- %1$.1f: the GB free on this phone -->
+    <string name="setup_pc_free_message">%1$.1f GB free on this phone; iOS 16 needs about 6.5 GB, and 4 GB more for a save.</string>
+    <string name="setup_pc_choose_button">Choose file…</string>
+    <!-- %1$s: the file\'s name; %2$.1f: its GB -->
+    <string name="setup_pc_import_button">Import %1$s (%2$.1f GB)</string>
+    <string name="setup_pc_what_message">This takes a file made by the PC version of ASoftware iOS: the .asoft file that Send-ToPhone.cmd writes on a Windows PC. No other file works. A phone on its own sets iOS up from Apple with the Set up buttons above.</string>
+    <string name="setup_pc_how_message">1. Install ASoftware iOS (iOS 16) on a Windows PC.\n2. On the PC, run Send-ToPhone.cmd from the ASoftware iOS folder. It packs that iOS into ASoftware-iOS16.asoft (about 6.5 GB).\n3. With this phone on USB and USB debugging on, it sends the file here by itself. Otherwise copy the file to the phone (for example to Download) and choose it.</string>
+    <!-- Sizes and times, for the download and the disk -->
+    <!-- %1$.2f: GB -->
+    <string name="setup_size_gb_message">%1$.2f GB</string>
+    <!-- %1$.0f: MB -->
+    <string name="setup_size_mb_message">%1$.0f MB</string>
+    <!-- %1$.0f: KB -->
+    <string name="setup_size_kb_message">%1$.0f KB</string>
+    <string name="setup_time_less_minute_message">less than a minute</string>
+    <!-- %1$d: minutes -->
+    <string name="setup_time_minutes_message">%1$d min</string>
+    <!-- %1$d: hours; %2$d: minutes -->
+    <string name="setup_time_hours_message">%1$d h %2$d min</string>
+
+    <!-- The files iOS 16 downloads, by their names in the IPSW: one line each under the download -->
+    <string name="setup_member_16_ios">iOS itself</string>
+    <string name="setup_member_16_system">System libraries (SystemOS)</string>
+    <string name="setup_member_16_apps">Built-in apps (AppOS)</string>
+    <string name="setup_member_16_manifest">Build manifest</string>
+    <string name="setup_member_16_device_tree">iPhone X device tree</string>
+
+    <!-- The files iOS 26 and watchOS download, by their names in the IPSW -->
+    <string name="setup_member_26_kernel">cloudOS research kernel</string>
+    <string name="setup_member_26_sptm">SPTM</string>
+    <string name="setup_member_26_txm">TXM</string>
+    <string name="setup_member_26_device_tree">Device tree</string>
+    <string name="setup_member_26_ramdisk">cloudOS ramdisk</string>
+    <string name="setup_member_26_system">cloudOS system (the GPU driver)</string>
+    <string name="setup_member_26_ios">iOS 26 itself</string>
+    <string name="setup_member_26_system_libraries">System libraries (SystemOS)</string>
+    <string name="setup_member_26_apps">Built-in apps (AppOS)</string>
+    <string name="setup_member_26_watch">watchOS itself</string>
+    <string name="setup_member_26_watch_device_tree">Watch device tree</string>
+
+    <!-- A section's details link (SetupSection) -->
+    <string name="setup_details_link">Details</string>
+    <string name="setup_hide_details_link">Hide details</string>
+</resources>

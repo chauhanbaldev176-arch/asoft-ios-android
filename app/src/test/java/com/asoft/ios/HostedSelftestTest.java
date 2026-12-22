@@ -74,13 +74,14 @@ public class HostedSelftestTest {
     }
 
     @Test
-    public void aCpuWithoutPointerAuthenticationIsNamedForWhatItLacks() {
-        // the Galaxy S9+ (Exynos 9810, Armv8.0): the engine's own line says PAC no
+    public void missingPointerAuthenticationSuggestsTheEmulatedIos16Mode() {
+        // Galaxy S20 FE (Exynos 990), issue #1340: the engine's own line says PAC no.
         String out = output("host: page 4096, user VA 39 bits, counter 26000000 Hz, PAC no", "yes", "yes", LACKS);
         HostedSelftest.Result r = HostedSelftest.parse(out, exit(1), false);
         assertFalse(r.ok());
         assertTrue(r.settled());     // the phone's own answer: it stays
-        assertEquals("This phone's CPU has no pointer authentication (Armv8.3 and newer cores have it); iOS 27 needs it.", r.problem());
+        assertEquals("iOS 27 needs hardware pointer authentication (PAC), but the engine did not find it on this phone."
+                + " Instead, try Set up under iOS 16, which can use CPU emulation.", r.problem());
         assertEquals(65530, r.mapCount);
     }
 

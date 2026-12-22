@@ -245,27 +245,41 @@ final class SetupHostedScreen {
 
     private void onRemove() {
         said = "";
-        String no = HostedService.running() ? "Turn iOS 27 off first: its files are in use."
-                : Guest.running() || SetupService.state.running ? "Another iOS or install is running: let it finish first." : null;
+        String no = removeRefusal();
         if (no != null) {
             tell(no);
             return;
         }
-        String size = setBytes > 0 ? SetupState.size(setBytes) : "about 17 GB";
+        askRemove(a, setBytes, "", this::removeNow);
+    }
+
+    /** Why Remove cannot run now (iOS 27 or another install uses the files); null when it can. Also asked by iOS 27's panel. */
+    static String removeRefusal() {
+        return HostedService.running() ? "Turn iOS 27 off first: its files are in use."
+                : Guest.running() || SetupService.state.running ? "Another iOS or install is running: let it finish first." : null;
+    }
+
+    /**
+     * "Remove iOS 27's files?": @bytes is what the set takes (0 or less: not known), @extra a paragraph after the text (or ""),
+     * @go what Remove does when confirmed. The setup screen's link and iOS 27's panel ask the same.
+     */
+    static void askRemove(Activity a, long bytes, String extra, Runnable go) {
+        String size = bytes > 0 ? SetupState.size(bytes) : "about 17 GB";
         // what the user is told about the iPhone's data: it stays, but the files it was started from go with the set, and a set made
         // with other files makes iOS 27 start the iPhone over (HostedStoreSeed)
         File data = HostedRun.data(HostedRun.root(a));
         boolean store = HostedData.store(data).isFile();
         new android.app.AlertDialog.Builder(a)
                 .setTitle("Remove iOS 27's files?")
-                .setMessage(HostedStoreSeed.removeText(size, store, store ? HostedData.bytes(data, STORE_SIZER) : 0))
-                .setPositiveButton("Remove", (d, w) -> removeNow())
+                .setMessage(HostedStoreSeed.removeText(size, store, store ? HostedData.bytes(data, STORE_SIZER) : 0)
+                        + (extra.isEmpty() ? "" : "\n\n" + extra))
+                .setPositiveButton("Remove", (d, w) -> go.run())
                 .setNegativeButton("Keep", null)
                 .show();
     }
 
     /** What PhoneSetupHosted.remove deletes, for the size the dialog names and the state line (as the folders it takes). */
-    private static List<File> removable(Context c) {
+    static List<File> removable(Context c) {
         File root = PhoneSetupHosted.root(c);
         return Arrays.asList(PhoneSetupHosted.work(c), HostedSetupCore.inputs(root), HostedRun.image(root), HostedKernelImport.importDir(root));
     }
@@ -334,7 +348,16 @@ final class SetupHostedScreen {
 
     private void removeNow() {
         removing = true;
-        Context c = a.getApplicationContext();
+        removeFiles(a.getApplicationContext(), () -> {
+            image = null;
+            setBytes = -1;
+            checkedAt = 0;
+            removing = false;
+        });
+    }
+
+    /** Deletes the set off the UI thread (PhoneSetupHosted.remove) and forgets its setup; @finished runs on that thread at the end, whatever happened. */
+    static void removeFiles(Context c, Runnable finished) {
         new Thread(() -> {
             try {
                 PhoneSetupHosted.remove(c);
@@ -343,10 +366,7 @@ final class SetupHostedScreen {
             } catch (RuntimeException e) {
                 AppLog.note(c, "setup-hosted: remove stopped: " + e);
             } finally {
-                image = null;
-                setBytes = -1;
-                checkedAt = 0;
-                removing = false;
+                finished.run();
             }
         }, "setup-hosted-remove").start();
     }
@@ -433,7 +453,7 @@ final class SetupHostedScreen {
         long freeBytes = a.getFilesDir().getUsableSpace();
         long need = PhoneSetupHosted.needBytes(a);
         String freeLine = need > 0 ? String.format(Locale.ROOT, "%s free on this phone; the next step needs about %s free.",
-                SetupScreen.gb(freeBytes), SetupScreen.gb(need)) : SetupScreen.gb(freeBytes) + " free on this phone.";
+                SetupScreen.gb(a, freeBytes), SetupScreen.gb(a, need)) : SetupScreen.gb(a, freeBytes) + " free on this phone.";
         free.setText(freeLine);
         free.setTextColor(freeBytes < need ? ORANGE : Ui.FAINT);
         free.setVisibility(there ? View.GONE : View.VISIBLE);
@@ -517,16 +537,16 @@ final class SetupHostedScreen {
             }
         }
         if (size > 0 && fetching) {
-            total.setText(String.format(Locale.ROOT, "%s of %s from Apple", SetupScreen.gb(got), SetupScreen.gb(size)));
+            total.setText(String.format(Locale.ROOT, "%s of %s from Apple", SetupScreen.gb(a, got), SetupScreen.gb(a, size)));
             totalBar.setProgress((int) (got * 1000 / size));
         } else {
             boolean downloaded = fetchDone || there;
-            total.setText(downloaded ? "Downloaded and checked" : planned > 0 ? SetupScreen.gb(planned) + " from Apple" : "From Apple");
+            total.setText(downloaded ? "Downloaded and checked" : planned > 0 ? SetupScreen.gb(a, planned) + " from Apple" : "From Apple");
             totalBar.setProgress(downloaded ? 1000 : 0);
         }
         if (fetching && s.mbps > 0) {
             details.setText(String.format(Locale.ROOT, "%.1f MB/s · %s left · %d connections%s", s.mbps,
-                    SetupScreen.minutes((size - got) / 1e6 / s.mbps), s.connections, s.servers.isEmpty() ? "" : " · " + s.servers));
+                    SetupScreen.minutes(a, (size - got) / 1e6 / s.mbps), s.connections, s.servers.isEmpty() ? "" : " · " + s.servers));
         } else if (running && s.waitingForNetwork) {
             details.setText("No internet connection: it goes on by itself when the phone is online again");
         } else if (running && s.waitingForWifi) {
@@ -575,7 +595,7 @@ final class SetupHostedScreen {
         int color = GRAY;
         switch (st0) {
             case "ok":
-                state = "✓ " + SetupScreen.gb(size) + " checked";
+                state = "✓ " + SetupScreen.gb(a, size) + " checked";
                 color = GREEN;
                 break;
             case "verifying":
@@ -587,11 +607,11 @@ final class SetupHostedScreen {
                 color = RED;
                 break;
             case "fetching":
-                state = SetupScreen.gb(d) + " of " + SetupScreen.gb(size);
+                state = SetupScreen.gb(a, d) + " of " + SetupScreen.gb(a, size);
                 color = Ui.TEXT;
                 break;
             default:
-                state = d > 0 ? SetupScreen.gb(d) + " of " + SetupScreen.gb(size) : SetupScreen.gb(size);
+                state = d > 0 ? SetupScreen.gb(a, d) + " of " + SetupScreen.gb(a, size) : SetupScreen.gb(a, size);
                 break;
         }
         r[1].setText(state);

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.Map;
 
 /**
@@ -92,6 +93,46 @@ final class RootedLogs {
         return out;
     }
 
+    /** Earlier sessions the one file of every log takes, the newest ones. */
+    static final int EARLIER = 2;
+
+    /** The ids the one file takes, of a {@code logs} answer: all but older sessions, and the kernel's. */
+    static List<String> toShare(List<Log> logs) {
+        List<String> out = new ArrayList<>();
+        int earlier = 0;
+        for (Log l : logs) {
+            if (!l.id.startsWith("xnuhost-") || earlier++ < EARLIER) {
+                out.add(l.id);
+            }
+        }
+        out.add("kernel");
+        return out;
+    }
+
+    private static final Pattern SERIAL = Pattern.compile(
+            "((?:serial(?:[_ ]?(?:no|number))?|imei\\d?|meid)[\"']?\\s*[=:]\\s*[\"']?)[A-Za-z0-9]{6,}", Pattern.CASE_INSENSITIVE);
+
+    /** @text without the phone's own numbers: Linux prints the serial number of the boot command line. */
+    static String withoutSerials(String text) {
+        return SERIAL.matcher(text).replaceAll("$1<number>");
+    }
+
+    /** One log in the one file: a heading, then its lines, or why it could not be read. */
+    static void section(StringBuilder to, String id, Piece piece, String problem) {
+        to.append("\n========== ").append(heading(id));
+        if (piece != null && piece.offset > 0) {
+            to.append(" (its end: from byte ").append(piece.offset).append(" of ").append(piece.total).append(')');
+        }
+        to.append(" ==========\n");
+        if (piece == null) {
+            to.append("(not read: ").append(problem == null ? "no answer" : problem).append(")\n");
+            return;
+        }
+        for (String line : piece.lines) {
+            to.append(line).append('\n');
+        }
+    }
+
     /** Whether the answer's session row says open (read by {@link RootedStatus}, which owns that rule). */
     static boolean saysOpen(List<String> results) {
         return RootedStatus.parse(results, Collections.<String>emptyList()).sessionOpen;
@@ -113,6 +154,8 @@ final class RootedLogs {
                 return "Screen helper";
             case "feeder":
                 return "Watchdog keeper";
+            case "kernel":
+                return "The phone's kernel";
             default:
                 String prefix = "xnuhost-";
                 if (id.startsWith(prefix) && RootedLauncher.validLogId(id)) {

@@ -58,7 +58,7 @@ test_T70() {
     case $_cw in *booted*) ;; *) _cw="$_cw [0-9]+ booted" ;; esac
     assert_match "^$_cw\$" "$(ret_cause)" "return.cause of $_who"
     assert_trace_order '^WRITE /sys/power/wake_unlock asoft_return$' \
-      "^RUN timeout 20 am broadcast --user 0 -n com.asoft.ios.dev/com.asoft.ios.RootedReturnReceiver -a com.asoft.ios.ROOTED_RETURN --es outcome inplace [0-9]+ $(ret_boot_id) --es cause $_cw\$"
+      "^RUN timeout 20 am broadcast --user 0 -n com.asoft.ios.dev/com.asoft.ios.RootedReturnReceiver -a com.asoft.ios.ROOTED_RETURN --es outcome inplace [0-9]+ $(ret_boot_id) --es cause $_cw --es run.*\$"
     assert_trace_count '^RUN timeout 20 am broadcast ' 1
     assert_trace_order \
       '^SIGNAL KILL -20002$' \
@@ -178,7 +178,7 @@ test_T70c() {
   ret_run app
   assert_inplace
   assert_eq 'keys 5 booted' "$(ret_cause)"
-  assert_trace_order "^RUN timeout 20 am broadcast .* --es outcome inplace [0-9]+ $(ret_boot_id) --es cause keys 5 booted\$"
+  assert_trace_order "^RUN timeout 20 am broadcast .* --es outcome inplace [0-9]+ $(ret_boot_id) --es cause keys 5 booted --es run.*\$"
   # no usable app.path: nothing is sent, and the return still ends in place
   ret_reset
   ret_session
@@ -189,6 +189,62 @@ test_T70c() {
   assert_match '^app [0-9]+ booted$' "$(ret_cause)"
 }
 reg T-70c return_cause
+
+# the numbers of a works report (record_run): return.run is "<start> <ready> <end>" epoch seconds, the engine's pid file
+# and session/ready's modification times and the time the return began; the broadcast carries it
+test_T70d() {
+  ret_reset
+  ret_session
+  printf '700\n' > "$STAGE/session/xnuhost.pid"
+  touch -d '@1699999000' "$STAGE/session/xnuhost.pid"
+  touch -d '@1699999090' "$STAGE/session/ready"
+  ret_run app
+  assert_inplace
+  assert_match '^1699999000 1699999090 [0-9]+$' "$(cat "$STAGE/return.run")" "return.run"
+  assert_trace_order "^RUN timeout 20 am broadcast .* --es cause app [0-9]+ booted --es run 1699999000 1699999090 [0-9]+\$"
+  # iOS had not drawn: ready is 0
+  ret_reset
+  ret_session
+  printf '700\n' > "$STAGE/session/xnuhost.pid"
+  touch -d '@1699999000' "$STAGE/session/xnuhost.pid"
+  rm -f "$STAGE/session/ready"
+  ret_run app
+  assert_inplace
+  assert_match '^1699999000 0 [0-9]+$' "$(cat "$STAGE/return.run")" "return.run without ready"
+  # no pid file, or a link in its place: nothing is written
+  ret_reset
+  ret_session
+  rm -f "$STAGE/session/xnuhost.pid"
+  ret_run app
+  assert_inplace
+  assert_nofile "$STAGE/return.run"
+  assert_trace_order "^RUN timeout 20 am broadcast .* --es cause app [0-9]+ booted --es run *\$"
+  ret_reset
+  ret_session
+  printf '700\n' > "$T/elsewhere"
+  rm -f "$STAGE/session/xnuhost.pid"
+  ln -s "$T/elsewhere" "$STAGE/session/xnuhost.pid"
+  ret_run app
+  assert_inplace
+  assert_nofile "$STAGE/return.run"
+  # a ready that is a link is no first picture (cause: notbooted), so ready is 0
+  ret_reset
+  ret_session
+  printf '700\n' > "$STAGE/session/xnuhost.pid"
+  touch -d '@1699999000' "$STAGE/session/xnuhost.pid"
+  rm -f "$STAGE/session/ready"
+  ln -s "$STAGE/session/xnuhost.log" "$STAGE/session/ready"
+  ret_run app
+  assert_match '^1699999000 0 [0-9]+$' "$(cat "$STAGE/return.run")"
+  # the second return of a session leaves the first one's line
+  ret_reset
+  ret_session
+  printf '%s\n' 'app 5 booted' > "$STAGE/return.cause"
+  printf '700\n' > "$STAGE/session/xnuhost.pid"
+  ret_run app
+  assert_nofile "$STAGE/return.run"
+}
+reg T-70d return_run
 
 # R-7.11 item 1: a reader whose process group is the return's own (the return was started without setsid) is ended by
 # its pid only, never by its group; the other readers are ended by group and pid
@@ -345,7 +401,7 @@ test_T73() {
   assert_out_contains "before the framework was stopped"
   assert_match '^failed [0-9]+ booted switch-not-armed$' "$(ret_cause)"
   assert_trace_order '^WRITE /sys/power/wake_unlock asoft_return$' \
-    '^RUN timeout 20 am broadcast --user 0 -n com.asoft.ios.dev/com.asoft.ios.RootedReturnReceiver -a com.asoft.ios.ROOTED_RETURN --es outcome inplace [0-9]+ Android was never stopped --es cause failed [0-9]+ booted switch-not-armed$'
+    '^RUN timeout 20 am broadcast --user 0 -n com.asoft.ios.dev/com.asoft.ios.RootedReturnReceiver -a com.asoft.ios.ROOTED_RETURN --es outcome inplace [0-9]+ Android was never stopped --es cause failed [0-9]+ booted switch-not-armed --es run.*$'
 }
 reg T-73 early_path_android_never_stopped
 

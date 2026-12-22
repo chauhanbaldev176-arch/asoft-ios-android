@@ -7,7 +7,7 @@ import java.util.Locale;
 /**
  * The few words the home screen's iOS 27 card has room for. The card used to carry everything the app knows about iOS 27 as
  * paragraphs (the start mode's sentence, why an update is needed, why the seed stays, the last failure's own text): it read
- * as a log, and what sets iOS 27 apart, that it is not emulated, was a tag in the colour of a warning. Now the card has a
+ * as a log, and what sets iOS 27 apart, that its CPU is not emulated, was a tag in the colour of a warning. Now the card has a
  * name, a label, one line that says where iOS runs (the phone's own chip, by its name when this table knows it), a state
  * and one line under it; the paragraphs are behind "Details" (HostedPanel shows them in a dialog, unchanged).
  *
@@ -57,7 +57,7 @@ final class HostedCard {
     /** The line under the name: where iOS 27 runs. The chip by its name when it is known, else in general words. */
     static String promise(String socModel) {
         String name = socName(socModel);
-        return name == null ? "On this phone's own CPU and GPU. No emulator." : "On this phone's " + name + ". No emulator.";
+        return name == null ? "On this phone's own CPU and GPU. No CPU emulation." : "On this phone's " + name + ". No CPU emulation.";
     }
 
     /** The kept start mode in two words, or null while none is kept (the first Start asks). */

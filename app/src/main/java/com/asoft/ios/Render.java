@@ -32,6 +32,13 @@ final class Render {
      */
     static native int spawn(String[] argv, String[] envp, String log, String cwd, boolean syncLog);
 
+    /**
+     * As spawn() for iOS 27's xnuhost, with the life line: the engine inherits the read end of a pipe whose write end this process
+     * keeps open for its whole life, and gets its number as ASOFT_LIFE_FD (the contract is written at life_line in render.c). The
+     * engine shuts iOS down when that descriptor reaches end-of-file, that is, when this process is gone.
+     */
+    static native int spawnLifeLine(String[] argv, String[] envp, String log, String cwd, boolean syncLog);
+
     /** CNTFRQ_EL0, the phone's counter frequency in Hz; 0 when it cannot be read (CounterFreq caches and checks it). */
     static native long counterHz();
 
