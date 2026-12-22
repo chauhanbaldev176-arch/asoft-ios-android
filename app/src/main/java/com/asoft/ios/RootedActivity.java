@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -761,7 +762,8 @@ public class RootedActivity extends Activity {
             final RootedReturn.Run run = st.lastRun;
             Quiet.run(this, "rooted works report", () -> WorksReport.keepRooted(this, run));
         }
-        if (st.lastReturn == null && (s.logs == null || s.logs.isEmpty())) {
+        // a session that froze the phone left no return to tell of, and its logs are the ones that are needed
+        if (st.lastReturn == null && kept.sessionAt() <= 0 && (s.logs == null || s.logs.isEmpty())) {
             return;
         }
         TextView h = text("Most recent session", 13, Ui.DIM);
@@ -791,6 +793,9 @@ public class RootedActivity extends Activity {
         if (!ending.isEmpty()) {
             row(g, ending, "", "", null);
         }
+        row(g, "Share every log", "One file with everything a session left: the engine's log, the start, the return and the "
+                + "phone's own kernel messages. E-mails, network addresses and serial numbers are taken out. You choose where it goes.", "Share",
+                v -> RootedJob.readAllLogs(this, logsHead(st), all -> CrashReport.shareFile(this, "every log", all)));
         if (s.logs != null) {
             for (final RootedLogs.Log e : s.logs) {
                 row(g, e.heading(), "", bytes(e.length) + (e.changedSec > 0 ? "  ·  " + when(e.changedSec) : ""),
@@ -799,6 +804,17 @@ public class RootedActivity extends Activity {
         } else {
             row(g, "Session logs", "", "Read", v -> RootedJob.readLogs(this));
         }
+    }
+
+    /** The first lines of the one file: the app, the phone and how the last session ended. */
+    private String logsHead(RootedStatus st) {
+        return "ASoftware iOS " + CrashReport.appVersion(this) + "\n"
+                + "phone: " + Build.MANUFACTURER + " " + Build.MODEL + " (" + Build.DEVICE + "), " + Build.HARDWARE
+                + ", Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")\n"
+                + "build: " + Build.DISPLAY + "\nkernel: " + System.getProperty("os.version") + "\n"
+                + "memory: " + CrashReport.memInfo() + "\n"
+                + "return: " + (st.lastReturn == null ? "none recorded" : st.lastReturn + " " + st.lastReturnDetail)
+                + "\ncause: " + st.lastCause + "\n";
     }
 
     private void logPage(RootedJob.State s) {

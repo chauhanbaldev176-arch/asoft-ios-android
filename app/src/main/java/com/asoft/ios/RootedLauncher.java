@@ -180,7 +180,7 @@ final class RootedLauncher {
             return false;
         }
         if (id.equals("session") || id.equals("start") || id.equals("return") || id.equals("display")
-                || id.equals("feeder")) {
+                || id.equals("feeder") || id.equals("kernel")) {
             return true;
         }
         String prefix = "xnuhost-";
@@ -387,7 +387,7 @@ final class RootedLauncher {
                 return inRange(value, RETURN_MIN, RETURN_MAX)
                         ? null : "a whole number from " + RETURN_MIN + " to " + RETURN_MAX;
             case "id":
-                return validLogId(value) ? null : "session, start, return, display, feeder or xnuhost-<digits>";
+                return validLogId(value) ? null : "session, start, return, display, feeder, kernel or xnuhost-<digits>";
             case "end":
                 return isDigits(value, 1, 18) ? null : "1 to 18 digits";
             default:

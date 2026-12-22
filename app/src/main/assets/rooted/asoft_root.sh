@@ -1420,6 +1420,7 @@ log_path() {
     return) printf '%s' "$STAGE/return.log" ;;
     display) printf '%s' "$STAGE/control/display.log" ;;
     feeder) printf '%s' "$STAGE/control/feeder.log" ;;
+    kernel) printf '%s' "$STAGE/logs/kernel.log" ;;
     xnuhost-*)
       _lp=${1#xnuhost-}
       if match '^[0-9]{1,18}$' "$_lp"; then printf '%s' "$STAGE/logs/$1.log"; fi
@@ -1493,12 +1494,38 @@ lf_before() {
   done
 }
 
+# kernel_log: logs/kernel.log anew: what Linux itself said. Its last words before a crash (pstore, where the phone keeps
+# them), its messages near the end of the last session (the watcher's logs/kernel-session.txt), and its messages now. Each
+# part is cut to its last lines, so that the whole fits one answer of logfile (4000 rows).
+kernel_log() {
+  plain_dir "$STAGE/logs" || return 0
+  _kn=$STAGE/logs/kernel.log.new
+  rm -f "$_kn"
+  {
+    for _kf in "$TR"/sys/fs/pstore/console-ramoops* "$TR"/sys/fs/pstore/dmesg-ramoops*; do
+      plain_file "$_kf" || continue
+      printf '===== before the last crash or restart: %s\n' "${_kf##*/}"
+      timeout 5 tail -n 600 "$_kf"
+      printf '\n'
+    done 2>/dev/null | tail -n 1500
+    if plain_file "$STAGE/logs/kernel-session.txt"; then
+      printf '===== during the last session\n'
+      timeout 5 tail -n 1300 "$STAGE/logs/kernel-session.txt"
+      printf '\n'
+    fi
+    printf '===== now\n'
+    timeout 5 dmesg | tail -n 900
+  } > "$_kn" 2>/dev/null
+  mv -f "$_kn" "$STAGE/logs/kernel.log" 2>/dev/null
+}
+
 verb_logfile() {
   _u="logfile <id> <end> <bytes>"
   [ $# -eq 3 ] || usage "$_u"
-  match '^(session|start|return|display|feeder|xnuhost-[0-9]{1,18})$' "$1" || usage "$_u"
+  match '^(session|start|return|display|feeder|kernel|xnuhost-[0-9]{1,18})$' "$1" || usage "$_u"
   match '^[0-9]{1,18}$' "$2" || usage "$_u"
   match '^[1-9][0-9]{0,6}$' "$3" && num_ge 1048576 "$3" || usage "$_u"
+  if [ "$1" = kernel ]; then kernel_log; fi
   _fp=$(log_path "$1")
   log_ok "$_fp" || refuse "no such log"
   _size=$(stat -c %s "$_fp" 2>/dev/null)

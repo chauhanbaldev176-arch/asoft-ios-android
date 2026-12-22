@@ -664,6 +664,31 @@ final class RootedJob {
         });
     }
 
+    /** Gets the text of the one file of every log, on the main thread. */
+    interface LogsRead {
+        void text(String all);
+    }
+
+    /** Every log of the last sessions and the kernel's own, in one text; a log that cannot be read is said there. */
+    static void readAllLogs(Context ctx, final String head, final LogsRead then) {
+        start(ctx, Phase.LOG, "Collecting every log…", true, (app, root) -> {
+            RootedRoot.Result r = must(root, RootedLauncher.Verb.LOGS, new ArrayList<String>(), null, 120_000);
+            List<RootedLogs.Log> logs = RootedLogs.list(r.reply.results, r.reply.rows);
+            State s = state.copy();
+            s.logs = logs;
+            update(s);
+            StringBuilder all = new StringBuilder(head);
+            for (String id : RootedLogs.toShare(logs)) {
+                RootedRoot.Result one = root.run(RootedLauncher.Verb.LOGFILE, Arrays.asList(id, "0", "1048576"), null, 120_000);
+                RootedLogs.section(all, id, one.ok() ? RootedLogs.piece(one.reply.results, one.reply.rows) : null,
+                        one.ok() ? null : one.problem());
+            }
+            final String text = CrashText.scrub(RootedLogs.withoutSerials(all.toString()), null);
+            MAIN.post(() -> then.text(text));
+            return null;
+        });
+    }
+
     static void closeLog() {
         State s = state.copy();
         s.openLog = null;

@@ -2597,7 +2597,11 @@ mode_inner() {
   # available, swap was about 0.6 GB instead of 2.6, and nothing was killed (2026-12-08). An "8 GB" phone (MemTotal
   # about 7300-7700 MiB) would give the guest 2.25-2.5 GiB; under 5984 MiB (a "6 GB" phone) the guest would be less
   # than 1 GiB and the engine does not start.
-  in_set="--set ram-host-floor=$IN_FLOOR"
+  # gpu=3d: iOS draws on the phone's Adreno or does not start. The engine's own default, auto, goes on without the GPU when
+  # KGSL does not open ("gpu: 2D only" in its log): iOS then draws everything on the CPU, too slow to use and with nothing
+  # on the screen that says why. With 3d the engine ends with "gpu: no 3D: <why>", and the watcher returns to Android.
+  in_set="--set gpu=3d --set ram-host-floor=$IN_FLOOR"
+  say "gpu: the engine takes --set gpu=3d (iOS draws on the phone's GPU, or the session ends and says why)"
   say "memory: the engine takes --set ram-host-floor=$IN_FLOOR (Android keeps at least that much; iOS gets the rest, at most 90%)"
   # the start's word (R-6.31 step 15): the render size, then the frame rate, the frame counter and the modem, in
   # that order
@@ -2689,6 +2693,7 @@ end_display_helper() {
 watcher_go() {
   say "watcher: $2; returning"
   { printf '%s\n' "$1" > "$CONTROL/watch.why"; } 2> /dev/null
+  { kernel_keep & } 2> /dev/null
   end_display_helper
   a_return watcher
   wg_rc=$?
@@ -2742,6 +2747,31 @@ watcher_engine_alive() {
   is_uint "$WE_PID" && [ -n "$RD" ] && [ "$(ns_of "$WE_PID")" = "$RD" ]
 }
 
+# kernel_keep: Linux's own last messages into logs/kernel-session.txt, on the disk before it counts
+kernel_keep() {
+  kk_f=$STAGE/logs/kernel-session.txt
+  rm -f "$kk_f.new"
+  { timeout 5 dmesg | tail -c 200000 > "$kk_f.new"; } 2> /dev/null
+  [ -s "$kk_f.new" ] || return 0
+  timeout 5 "$BB" fsync "$kk_f.new" 2> /dev/null
+  mv -f "$kk_f.new" "$kk_f" 2> /dev/null
+}
+
+# logs_keep <second>: nobody syncs the engine's log, and a phone that freezes and is restarted by hand loses the lines Linux
+# had not written yet: the ones that say why. In the background, one at a time: a disk that hangs must not hold the watcher.
+LK_PID=
+logs_keep() {
+  if [ -n "$LK_PID" ] && [ -d "$TR/proc/$LK_PID" ]; then return 0; fi
+  lk_k=0
+  if [ $(($1 % 60)) = 0 ] || { [ "$1" -lt 300 ] && [ $(($1 % 10)) = 0 ]; }; then lk_k=1; fi
+  if [ $lk_k = 0 ] && [ $(($1 % 3)) != 0 ]; then return 0; fi
+  {
+    timeout 5 "$BB" fsync "$SESS/xnuhost.log"
+    if [ $lk_k = 1 ]; then kernel_keep; fi
+  } > /dev/null 2>&1 &
+  LK_PID=$!
+}
+
 # watcher_phase_two <limit>: the guest runs; one pass per second
 watcher_phase_two() {
   w2_t=0
@@ -2769,6 +2799,7 @@ watcher_phase_two() {
       a_write /sys/power/wake_lock asoft_session || say "watcher: the write that holds the wakelock was refused"
     fi
     if [ $((w2_t % 30)) = 15 ]; then clocks_watch; fi
+    logs_keep $w2_t
     nap 1
     w2_t=$((w2_t + 1))
   done

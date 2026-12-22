@@ -377,7 +377,7 @@ public class RootedLauncherTest {
 
     @Test
     public void validLogId() {
-        String[] good = {"session", "start", "return", "display", "feeder", "xnuhost-1", "xnuhost-123456789012345678",
+        String[] good = {"session", "start", "return", "display", "feeder", "kernel", "xnuhost-1", "xnuhost-123456789012345678",
                 "xnuhost-0007"};
         for (String g : good) {
             assertTrue(g, RootedLauncher.validLogId(g));
