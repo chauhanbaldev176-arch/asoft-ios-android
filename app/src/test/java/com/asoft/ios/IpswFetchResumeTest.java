@@ -101,7 +101,7 @@ public class IpswFetchResumeTest {
         File out = tmp.newFile("first.bin");
         IpswFetch.Item item = new IpswFetch.Item("first", out, IpswFetch.Kind.FILE, DATA.length);
         List<IpswFetch.Item> items = Collections.singletonList(item);
-        Files.writeString(IpswFetch.doneFile(item).toPath(), "0\n");
+        Files.write(IpswFetch.doneFile(item).toPath(), "0\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
 
         IpswFetch resume = prepare(zip, items);
         assertEquals(DATA.length, IpswFetch.remaining(items, CHUNK));
@@ -119,7 +119,7 @@ public class IpswFetchResumeTest {
         prepare(zip, items).run(items);
         Files.delete(out.toPath());
         Files.delete(IpswFetch.okFile(first).toPath());
-        Files.writeString(IpswFetch.doneFile(first).toPath(), "0\n");
+        Files.write(IpswFetch.doneFile(first).toPath(), "0\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
 
         IpswFetch resume = prepare(zip, items);
         assertEquals(2L * DATA.length, IpswFetch.remaining(items, CHUNK));

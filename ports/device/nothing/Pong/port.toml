@@ -1,0 +1,70 @@
+# Nothing Phone (2): nobody has switched this phone to iOS 27 with this port, so every row is untested.
+# The facts are the ones a rooted A065 sent (ports/requests/nothing/pong/a065-828989ae.md): Pong, SM8475 (Snapdragon 8+
+# Gen 1, platform taro), Android 16 (SDK 36), kernel 5.10, KernelSU; CPUs 0-3 at 1.80 GHz, 4-6 at 2.50 GHz, 7 at 3.00 GHz;
+# Adreno730v3 on /dev/kgsl-3d0, no /dev/udmabuf (the engine then gives the GPU the guest's pages by address); a 1080x2412
+# panel at 120/90/60 Hz, density 360; touch goodix_ts; 4 KB pages, a 39-bit address space, PAC. All hard checks passed.
+# AIN065 is the same phone as sold in India; no request from one has been read.
+
+[port]
+format     = 1
+name       = "Phone (2)"
+maintainer = "chauhanbaldev176-arch"
+tier       = "experimental"
+runtime    = "000000000000"
+tested_sdk = []
+uses       = ["soc/qcom/_family"]
+
+[match]
+model_prefix = ["A065", "AIN065"]
+device       = "Pong"
+soc          = "SM8475"
+
+[panel]
+width  = 1080
+height = 2412
+hz     = 120
+scale  = 3
+
+[status]
+boot   = "untested"
+touch  = "untested"
+gpu3d  = "untested"
+audio  = "untested"
+wifi   = "untested"
+calls  = "untested"
+sms    = "untested"
+data   = "untested"
+camera = "untested"
+return = "untested"
+
+[notes]
+boot   = "never switched with this port"
+touch  = "Goodix goodix_ts; how it wakes after the screen sleeps is not known"
+wifi   = "not expected: the engine needs an AIDL supplicant, this phone has HIDL 1.4"
+return = "the way back to Nothing OS was never run on this phone"
+calls  = "the modem bridge was found on the SM8750 only"
+sms    = "the modem bridge was found on the SM8750 only"
+data   = "the modem bridge was found on the SM8750 only"
+
+# Not One UI: no sec nodes, no cpufreq_limit, no watchdog device, no light sensor among the input devices and none with
+# FF_PERIODIC (no haptics). The family's CPU (cpu-#-#, cpuss-#), GPU (gpuss-#), ddr and xo names are this phone's too.
+#
+# The heat steps are the format's defaults: the CPU zones' trips start at 95 C, and what each does was not seen. The case
+# temperature is not read, so the case steps never fire: Nothing OS has no case thermistor node. It has thermal zones of the
+# case (shell_front, whose own trip is 43 C, shell_frame and shell_back): once a run has checked their readings, this port
+# goes to format 2 with zone_skin = ["shell_front", "shell_frame", "shell_back"].
+
+[touch]
+ic_name = "goodix_ts"
+
+[clocks]
+# both files are there; noted before a session and put back by the way back
+gpu_cap       = "/sys/kernel/gpu/gpu_max_clock"
+gpu_cap_table = "/sys/kernel/gpu/gpu_freq_table"
+
+[back]
+launcher = "com.nothing.launcher"
+
+[bluetooth]
+# IBluetoothHci is 1.0 here, the format's default is 1.1
+hidl_max = "1.0"

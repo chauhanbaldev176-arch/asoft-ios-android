@@ -28,7 +28,7 @@ public class TarIoTest {
         File tar = archive();
         File out = tmp.newFolder();
         assertEquals(Collections.singletonList("result.txt"), TarIo.read(tar, tar.length(), out));
-        assertEquals("done", Files.readString(new File(out, "result.txt").toPath()));
+        assertEquals("done", new String(Files.readAllBytes(new File(out, "result.txt").toPath()), java.nio.charset.StandardCharsets.UTF_8));
     }
 
     @Test

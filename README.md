@@ -274,6 +274,8 @@ framework has to stop for as long as iOS has them.
   `app/src/main/assets/hosted/runtime.json` records. `pull-hosted-kit.sh` puts the two kits into a
   debug build, so its setup needs no download; a release fetches them from the addresses
   `setup/hosted27.json` pins. The rooted mode's ports are the data files in `ports/`.
+- Without the maintainer's PC: `tools/build-from-release.sh` takes all of these files from the official release's APK
+  (each engine file checked against the recorded SHA-256) and builds a signed release APK of the checkout.
 - The app: `./gradlew assembleDebug` (Android Studio's JDK, SDK 36, NDK 29). A release build is
   signed when `~/.android/asoft-ios-release.properties` (or `$ASOFT_SIGNING`) names a key.
 - Tests and measurements on a phone over adb: `dev/` (`dev/test-*.sh`; input goes to the phone only
